@@ -74,4 +74,24 @@ describe('DemoMachine', () => {
     expect((live as unknown as ThreadLive).requests[0]).toMatchObject({ kind: 'approval', what: 'Run a command?' })
     demo.stop()
   })
+
+  it('settles, snoozes and stops threads the way the server does', async () => {
+    const demo = new DemoMachine(net, () => {})
+    demo.start()
+    expect(demo.thread('d3')).toBeDefined()
+
+    await demo.settleThread('d3')
+    expect(demo.pinned().some(t => t.id === 'd3')).toBe(false)
+    expect(demo.thread('d3')?.status).toBe('completed')
+    await demo.unsettleThread('d3')
+    expect(demo.pinned().some(t => t.id === 'd3')).toBe(true)
+
+    await demo.snoozeThread('d3', new Date(Date.now() + 60_000).toISOString())
+    expect(demo.pinned().some(t => t.id === 'd3')).toBe(false)
+
+    await demo.stopThread('d1')
+    expect(demo.thread('d1')?.runStartedAt).toBeNull()
+    expect(demo.thread('d1')?.status).toBe('interrupted')
+    demo.stop()
+  })
 })

@@ -16,6 +16,10 @@ import { sessionExpired, type Session } from './session'
 import { applyShellItem, emptyShell, type ShellItem, type ShellState } from './shellStore'
 import { openStream, type StreamHandle } from './stream'
 import { transcribe, TranscribeError } from './transcribe'
+import {
+  settleThread as settleThreadCommand, snoozeThread as snoozeThreadCommand, stopThread as stopThreadCommand,
+  unsettleThread as unsettleThreadCommand,
+} from './threadActions'
 import type { PinnedThread, ThreadStatus } from './types'
 import { fetchShell } from './http'
 import { fromSnapshot as shellFromSnapshot } from './shellStore'
@@ -394,6 +398,24 @@ export class Machine {
 
   sendText(thread: { id: string; status: ThreadStatus }, text: string) {
     return this.guard(() => sendTextMessage(this.net, this.session, thread, text))
+  }
+
+  /** Files a thread away; one with no latest run id here, so the server decides. */
+  settleThread(threadId: string) {
+    return this.guard(() => settleThreadCommand(this.net, this.session, threadId))
+  }
+
+  unsettleThread(threadId: string) {
+    return this.guard(() => unsettleThreadCommand(this.net, this.session, threadId))
+  }
+
+  snoozeThread(threadId: string, snoozedUntil: string) {
+    return this.guard(() => snoozeThreadCommand(this.net, this.session, threadId, snoozedUntil))
+  }
+
+  /** Stops the running turn. Named apart from `stop()`, which tears the machine's own streams down. */
+  stopThread(threadId: string) {
+    return this.guard(() => stopThreadCommand(this.net, this.session, threadId))
   }
 
   async launch(input: Omit<LaunchInput, 'config'>) {

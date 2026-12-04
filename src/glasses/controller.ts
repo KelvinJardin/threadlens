@@ -28,6 +28,8 @@ import { freshWarnings, overBudget, snapshotOf, summarize, threadAlerts, type Al
 import { accountKey, approvalDecisions, askKey, dashboardLines, money, pageDots, pageWindow, taskKey, taskLines, todaySpend, usageAccounts, usageLines, type PageLine, type PageMachine } from './pages'
 import { extractSvg, hashText, renderSvgPng, type RenderedImage } from './svgImage'
 import { contentChanged, initialScroll, jumpToBottom, scrollNewer, scrollOlder, swipeStep, visible, type ScrollState } from './scroll'
+import { fitMenu, listActionItems, listMenu, MENU_SETTLE, MENU_SNOOZE, MENU_STOP, MENU_UNDO_SETTLE, threadActionItems, undoItem } from './menus'
+import { snoozeUntilTomorrow } from '../t3/threadActions'
 
 type Sdk = typeof import('@evenrealities/even_hub_sdk')
 type Screen = 'status' | 'list' | 'thread' | 'compose' | 'answer'
@@ -36,6 +38,8 @@ type Voice = { text: string } | { wav: Uint8Array }
 
 const SEEN_KEY = 't3g2.seen'
 const NOTICE_MS = 4_500
+/** How long "settled · menu: undo" stays up, and how long Undo settle is offered. */
+const SETTLE_UNDO_MS = 6_000
 const RENDER_MS = 300
 const LEVEL_SLOTS = 8
 /** Items in the glasses' own menu (tap, then long press). */
@@ -140,6 +144,8 @@ export class GlassesController {
   private hold: SendHold | null = null
   private notice = ''
   private noticeTimer: ReturnType<typeof setTimeout> | undefined
+  /** A thread settled from the glasses, undoable while the notice is up. */
+  private undoSettle: { machineId: string; threadId: string; until: number } | null = null
   private renderTimer: ReturnType<typeof setTimeout> | undefined
   private seen: Record<string, string> = {}
   private rendering: Promise<void> = Promise.resolve()
@@ -443,7 +449,7 @@ export class GlassesController {
       { slot: 'body', x: 0, y: rowY(1), w: width, h: rowsH(LIST_ROWS), text: dim, brightness: 1 },
       { slot: 'selected', x: 0, y: rowY(1), w: width, h: rowsH(LIST_ROWS), text: bright, brightness: BRIGHT },
       ...(bar.thumb ? this.barBoxes(bar, rowY(1), rowsH(LIST_ROWS)) : []),
-    ], [...this.alertMenu(), ...this.pageMenu(), [MENU_JUMP_TOP, 'Jump to top'], [MENU_NEW_PAGE, 'New page by voice']])
+    ], listMenu(this.alertMenu(), this.undoMenu(), this.threadAt(rows, cursor) ? listActionItems() : [], this.pageMenu(), [[MENU_JUMP_TOP, 'Jump to top'], [MENU_NEW_PAGE, 'New page by voice']]))
   }
 
   // --- pages -------------------------------------------------------------------------------
@@ -1002,7 +1008,7 @@ export class GlassesController {
       { slot: 'body', x: 0, y: rowY(1), w: TEXT_W, h: rowsH(rows), text: loading ? 'Loading…' : bottomAnchor(view.lines, rows) || 'No messages yet.', brightness: MID },
       ...this.barBoxes(bar, rowY(1), rowsH(rows)),
       { slot: 'status', x: 0, y: rowY(1 + rows), w: FULL_W, h: rowsH(1), text: fitWidth(status.text, FULL_W - 4), brightness: status.brightness },
-    ], [...this.voiceMenu(), ...this.alertMenu(), ...this.quickMenu()])
+    ], fitMenu([...this.voiceMenu(), ...this.alertMenu(), ...this.undoMenu(), ...threadActionItems(busy)], this.quickMenu()))
   }
 
   // --- answering ---------------------------------------------------------------------------
@@ -1290,6 +1296,86 @@ export class GlassesController {
     return this.fleet.state.settings.quickReplies.slice(0, 5).map((text, i) => [MENU_QUICK + i, text])
   }
 
+  // --- thread actions ----------------------------------------------------------------------
+
+  /** The thread on a list row, if that row is a thread rather than `+ New thread` or a section. */
+  private threadAt(rows: ListRow[], cursor: number): PinnedThread | undefined {
+    const row = rows[cursor]
+    return row ? this.threads.find(t => keyOf(t) === row.key) : undefined
+  }
+
+  /** The thread a menu action applies to: the open one, or the list's highlighted row. */
+  private actionThread(): PinnedThread | undefined {
+    if (this.screen === 'thread') return this.current ?? undefined
+    if (this.screen !== 'list') return undefined
+    const rows = this.rows()
+    return this.threadAt(rows, this.cursor(rows))
+  }
+
+  /** Undo settle, only while its notice is still up. */
+  private undoMenu(): Array<[number, string]> {
+    return this.undoSettle && Date.now() < this.undoSettle.until ? [undoItem()] : []
+  }
+
+  /**
+   * Files a thread away and, from the thread screen, drops back to the list. The menu offers Undo
+   * settle for as long as the notice shows.
+   */
+  private async settleThread(thread: PinnedThread) {
+    const machine = this.machineOf(thread)
+    if (!machine) return
+    try {
+      await machine.settleThread(thread.id)
+    } catch (error) {
+      return this.showNotice(error, 6000)
+    }
+    this.undoSettle = { machineId: thread.machineId, threadId: thread.id, until: Date.now() + SETTLE_UNDO_MS }
+    if (this.screen === 'thread' && this.current && keyOf(this.current) === keyOf(thread)) {
+      this.closeThreadStream()
+      this.current = null
+      this.screen = 'list'
+    }
+    await this.showNotice('settled · menu: undo', SETTLE_UNDO_MS)
+  }
+
+  private async undoSettleAction() {
+    const undo = this.undoSettle
+    if (!undo || Date.now() >= undo.until) return
+    this.undoSettle = null
+    const machine = this.fleet.machine(undo.machineId)
+    if (!machine) return
+    try {
+      await machine.unsettleThread(undo.threadId)
+      await this.showNotice('unsettled · back in the list', 3000)
+    } catch (error) {
+      await this.showNotice(error, 6000)
+    }
+  }
+
+  private async snoozeThread(thread: PinnedThread) {
+    const machine = this.machineOf(thread)
+    if (!machine) return
+    const until = snoozeUntilTomorrow(new Date())
+    try {
+      await machine.snoozeThread(thread.id, until)
+    } catch (error) {
+      return this.showNotice(error, 6000)
+    }
+    const at = new Date(until)
+    await this.showNotice(`snoozed · until ${at.getHours()}:${String(at.getMinutes()).padStart(2, '0')}`, 4000)
+  }
+
+  private async stopThread(thread: PinnedThread) {
+    const machine = this.machineOf(thread)
+    if (!machine) return
+    try {
+      await machine.stopThread(thread.id)
+      await this.showNotice('stopped', 3000)
+    } catch (error) {
+      await this.showNotice(error, 6000)
+    }
+  }
+
   private async sendQuick(text: string) {
     const thread = this.current
     const machine = thread && this.machineOf(thread)
@@ -1534,6 +1620,17 @@ export class GlassesController {
       } else if (item >= MENU_QUICK && item < MENU_QUICK + 5) {
         const reply = this.fleet.state.settings.quickReplies[item - MENU_QUICK]
         if (reply) void this.sendQuick(reply)
+      } else if (item === MENU_SETTLE) {
+        const thread = this.actionThread()
+        if (thread) void this.settleThread(thread)
+      } else if (item === MENU_SNOOZE) {
+        const thread = this.actionThread()
+        if (thread) void this.snoozeThread(thread)
+      } else if (item === MENU_STOP) {
+        const thread = this.actionThread()
+        if (thread) void this.stopThread(thread)
+      } else if (item === MENU_UNDO_SETTLE) {
+        void this.undoSettleAction()
       } else if (item === MENU_BACK) {
         this.usageDriver = null; this.pageCursor = 0; this.pageTop = 0; this.armed = null
         void this.renderList()

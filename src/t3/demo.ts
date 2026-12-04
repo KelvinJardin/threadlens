@@ -348,6 +348,43 @@ export class DemoMachine extends Machine {
       : 'Thanks, carrying on with that.')
   }
 
+  /** Settling hides the thread from the list, like a real machine's shell update does. */
+  override async settleThread(threadId: string) {
+    const t = this.threads.get(threadId)
+    if (!t) throw new Error('This thread is no longer available.')
+    t.shell = { ...t.shell, settledOverride: 'settled' }
+    this.publish()
+    this.changed()
+  }
+
+  override async unsettleThread(threadId: string) {
+    const t = this.threads.get(threadId)
+    if (!t) throw new Error('This thread is no longer available.')
+    t.shell = { ...t.shell, settledOverride: 'active' }
+    this.publish()
+    this.changed()
+  }
+
+  override async snoozeThread(threadId: string, snoozedUntil: string) {
+    const t = this.threads.get(threadId)
+    if (!t) throw new Error('This thread is no longer available.')
+    t.shell = { ...t.shell, snoozedUntil }
+    this.publish()
+    this.changed()
+  }
+
+  /** Stopping ends the run in place: the list keeps the thread, marked interrupted. */
+  override async stopThread(threadId: string) {
+    const t = this.threads.get(threadId)
+    if (!t) throw new Error('This thread is no longer available.')
+    t.requests = []
+    t.steps = []
+    t.shell = { ...t.shell, status: 'interrupted', pendingRuntimeRequest: null, activityRunStatus: null, activityRunStartedAt: null, updatedAt: iso(0) }
+    this.publish()
+    this.emit(threadId)
+    this.changed()
+  }
+
   override async launch(input: Omit<LaunchInput, 'config'>) {
     const id = `demo-new-${Date.now()}`
     const t: DemoThread = {
