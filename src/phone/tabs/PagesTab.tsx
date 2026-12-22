@@ -29,7 +29,7 @@ export function PagesTab({ fleet, state, onToast }: { fleet: Fleet; state: Fleet
         <Row label="Open on">
           <Select title="Open on" value={s.startPage} options={s.pages.map(p => ({ value: p, label: label(p) }))} onValueChange={startPage => void fleet.updateSettings({ startPage: startPage as Page })} />
         </Row>
-        <ToggleRow label="Answer from the dashboard" hint="Swipe to a “needs you” line, then tap twice to allow, or use the menu." checked={s.dashboardActions} onChange={dashboardActions => void fleet.updateSettings({ dashboardActions })} />
+        <ToggleRow label="Answer from the dashboard" hint="On the Needs you card, tap an approval twice to allow it, or use the menu." checked={s.dashboardActions} onChange={dashboardActions => void fleet.updateSettings({ dashboardActions })} />
       </Section>
 
       {s.threadPages.length > 0 && (

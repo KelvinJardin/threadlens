@@ -35,6 +35,8 @@ export interface LimitAccount {
   source: string | null
   /** The machine that reported it, which spends its reset credits. */
   machineId: string
+  /** With several machines: the names of those signed in to this account. Accounts behind a source have none. */
+  machines?: string[]
   workspaceId: string | null
   windows: LimitWindow[]
   credits: number
@@ -130,18 +132,46 @@ export function sourceAccounts(sources: RawSource[], machineId: string): LimitAc
 }
 
 /**
- * Both lists together. A provider signed in on the machine is often the same account a source also
- * lists (same workspace), so the source's copy wins and the provider's is dropped.
+ * Whether two entries are one subscription. Machines often use the same provider with different accounts, so
+ * the provider alone says nothing. People can share a workspace and one person can have several, so an email
+ * and a workspace must both agree where both are known. Without either, they count as different.
  */
-export function mergeAccounts(providers: LimitAccount[], fromSources: LimitAccount[]): LimitAccount[] {
-  const known = new Set(fromSources.map(a => a.workspaceId).filter((id): id is string => Boolean(id)))
-  return [...fromSources, ...providers.filter(a => !a.workspaceId || !known.has(a.workspaceId))]
+export function sameAccount(a: LimitAccount, b: LimitAccount): boolean {
+  if (a.key === b.key) return true
+  if (a.driver !== b.driver || (a.source && b.source)) return false
+  if (a.workspaceId && b.workspaceId && a.workspaceId !== b.workspaceId) return false
+  if (a.email && b.email) return a.email.toLowerCase() === b.email.toLowerCase()
+  return Boolean(a.workspaceId && b.workspaceId)
 }
 
-/** Accounts from several machines, each account once. */
-export function dedupeAccounts(lists: LimitAccount[][]): LimitAccount[] {
-  const seen = new Set<string>()
-  return lists.flat().filter(a => (seen.has(a.key) ? false : (seen.add(a.key), true)))
+/**
+ * Both lists together. A provider signed in on the machine is often the same account a source also
+ * lists, so the source's copy wins and the provider's is dropped.
+ */
+export function mergeAccounts(providers: LimitAccount[], fromSources: LimitAccount[]): LimitAccount[] {
+  return [...fromSources, ...providers.filter(a => !fromSources.some(s => sameAccount(s, a)))]
+}
+
+/**
+ * Accounts from several machines, each account once. `labels` names the machine behind each list. A source's
+ * copy wins, then one that reports limits.
+ */
+export function dedupeAccounts(lists: LimitAccount[][], labels: string[] = []): LimitAccount[] {
+  const out: LimitAccount[] = []
+  lists.forEach((list, i) => {
+    // Only entries from other machines can be the same account: one machine lists each of its own once.
+    const others = out.length
+    for (const account of list) {
+      const a = labels[i] && !account.source ? { ...account, machines: [labels[i]] } : account
+      const at = out.findIndex((b, j) => (j < others ? sameAccount(a, b) : a.key === b.key))
+      if (at < 0) { out.push(a); continue }
+      const b = out[at]
+      const best = Boolean(a.source) !== Boolean(b.source) ? (a.source ? a : b) : !b.windows.length && a.windows.length ? a : b
+      const machines = best.source ? undefined : [...new Set([...(b.machines ?? []), ...(a.machines ?? [])])]
+      out[at] = machines?.length ? { ...best, machines } : best
+    }
+  })
+  return out
 }
 
 // --- reading one account ------------------------------------------------------------------------
@@ -186,13 +216,21 @@ export function windowTag(w: LimitWindow): string {
   return w.kind === 'session' ? 'S' : w.kind === 'weekly' ? 'W' : w.kind === 'monthly' ? 'M' : (w.label[0] ?? '?').toUpperCase()
 }
 
-/** The account's name, shortened to the part before the @ when that is enough to tell accounts apart. */
+/** "desk", or "desk +1" for an account two machines use. */
+const machineName = (a: LimitAccount) => (a.machines?.length ? `${a.machines[0]}${a.machines.length > 1 ? ` +${a.machines.length - 1}` : ''}` : null)
+
+/**
+ * What to call each account: the machine it is signed in on, when that says which one it is; else its email,
+ * shortened to the part before the @ when that is enough to tell accounts apart.
+ */
 export function shortNames(accounts: LimitAccount[]): Map<string, string> {
   const locals = accounts.map(a => (a.email ? a.email.split('@')[0] : a.name))
   const names = new Map<string, string>()
   accounts.forEach((a, i) => {
     const unique = locals.filter(l => l === locals[i]).length === 1
-    names.set(a.key, a.email && unique ? locals[i] : a.email ?? a.name)
+    const machine = machineName(a)
+    const only = machine && accounts.filter(b => b.driver === a.driver && machineName(b) === machine).length === 1
+    names.set(a.key, only ? machine : a.email && unique ? locals[i] : a.email ?? a.name)
   })
   return names
 }
@@ -280,18 +318,24 @@ export interface LimitWarning {
 }
 
 /**
- * Pools running low. Judged per provider and window over all its accounts, so a proxy with many
- * accounts warns when the whole pool is nearly spent, not each time one account fills up.
+ * Limits running low. A source's accounts stand in for each other, so they are judged as one pool per
+ * provider: a proxy warns when it is nearly spent, not each time one account fills up. An account signed in
+ * on a machine cannot help another machine, so with several machines each is judged alone and says where.
  */
 export function limitWarnings(accounts: LimitAccount[], percent: number, now: number): LimitWarning[] {
   if (percent <= 0) return []
-  return families(accounts).flatMap(f => f.windows.filter(w => w.usedPercent >= percent).map(w => {
+  const alone = accounts.filter(a => a.machines?.length)
+  const pools = [families(accounts.filter(a => !a.machines?.length)), ...alone.map(a => families([a]))].flat()
+  const names = shortNames(accounts)
+  return pools.flatMap(f => f.windows.filter(w => w.usedPercent >= percent).map(w => {
+    const own = f.accounts[0].machines?.length ? f.accounts[0] : null
+    const who = own ? `${f.provider} on ${names.get(own.key)}` : f.provider
     const many = f.counted > 1
     const left = Math.round(100 - w.usedPercent)
     const reset = f.nextFree && f.free === 0 ? ` · next free in ${spanText(f.nextFree.at - now)}` : w.firstReset ? ` · resets in ${spanText(w.firstReset.at - now)}` : ''
     return {
-      key: `${f.driver}:${w.label}`,
-      text: many ? `${f.provider} ${w.label.toLowerCase()}: ${left}% left across ${f.counted}${reset}` : `${f.provider} ${w.label.toLowerCase()} ${Math.round(w.usedPercent)}% used${reset}`,
+      key: `${f.driver}:${own ? `${own.email ?? own.workspaceId ?? own.key}:` : ''}${w.label}`,
+      text: many ? `${f.provider} ${w.label.toLowerCase()}: ${left}% left across ${f.counted}${reset}` : `${who} ${w.label.toLowerCase()} ${Math.round(w.usedPercent)}% used${reset}`,
     }
   }))
 }

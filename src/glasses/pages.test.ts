@@ -1,15 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { Insights } from '../t3/insights'
 import type { LimitAccount, LimitWindow } from '../t3/limits'
-import type { PinnedThread } from '../t3/types'
 import { textWidth } from './font'
-import { approvalDecisions, askKey, dashboardLines, meter, money, pageDots, pageWindow, tokens, until, usageLines, requestSummary, taskKey, taskLines, todaySpend, type PageMachine } from './pages'
+import { approvalDecisions, limitsText, meter, money, nextRun, pageDots, pageWindow, tokens, until, usageLines, requestSummary, taskKey, taskLines, todaySpend, type PageMachine } from './pages'
 
 const NOW = Date.parse('2026-10-27T10:00:00Z')
-const thread = (over: Partial<PinnedThread>): PinnedThread => ({
-  machineId: 'm', machineLabel: 'Mac', id: 'x', title: 'Thread', project: '', status: 'completed',
-  needsInput: false, updatedAt: '2026-10-27T09:00:00Z', runStartedAt: null, ...over,
-})
 const win = (label: string, used: number, resetsInMins?: number, kind = label.startsWith('Session') ? 'session' : 'weekly'): LimitWindow =>
   ({ id: label, kind, label, usedPercent: used, ...(resetsInMins === undefined ? {} : { resetsAt: new Date(NOW + resetsInMins * 60_000).toISOString() }) })
 const acct = (name: string, windows: LimitWindow[], over: Partial<LimitAccount> = {}): LimitAccount => ({
@@ -97,28 +92,15 @@ describe('usage page', () => {
   })
 })
 
-describe('dashboard', () => {
-  const threads = [
-    thread({ id: 'a', title: 'Migrate billing', needsInput: true }),
-    thread({ id: 'b', title: 'Fix flaky test', status: 'running', runStartedAt: '2026-10-27T09:57:00Z' }),
-    thread({ id: 'c', title: 'Release notes', updatedAt: '2026-10-27T09:59:00Z' }),
-  ]
-  const lines = dashboardLines({ threads, unread: t => t.id === 'c', step: () => '$ pnpm test', machines: [machine(), machine({ id: 'n', label: 'imaimain', online: false })], now: NOW })
-  const text = lines.map(l => l.text)
-  it('leads with what needs you, then names it, then what is running', () => {
-    expect(text[0]).toBe('★ 1 needs you   ▶ 1 running   ● 1 new')
-    expect(text[1]).toBe('★ Migrate billing')
-    expect(text[2]).toBe('▶ Fix flaky test · $ pnpm test')
+describe('what the dashboard sums up', () => {
+  it('names the busiest limit per provider and the next scheduled run', () => {
+    expect(limitsText([machine()])).toBe('Claude 1/4 free · 38% left · Codex 18% left')
+    expect(limitsText([machine({ insights: insights({ limits: null }) })])).toBe('')
+    expect(nextRun([machine()])?.title).toBe('Nightly bump')
   })
-  it('shows machines, spend, the busiest limit and the next scheduled run', () => {
-    expect(text.some(t => /^● MacBook Pro\s+CPU 19%\s+RAM 27 of 39 GB$/.test(t))).toBe(true)
-    expect(text.some(t => /^○ imaimain\s+offline$/.test(t))).toBe(true)
-    expect(text.some(t => /^Spend\s+today \$84\.36 · 36\.8M tokens · 7 days \$1\.0k$/.test(t))).toBe(true)
-    expect(text.some(t => /^Limits\s+Claude 1\/4 free · 38% left · Codex 18% left$/.test(t))).toBe(true)
-    expect(text.some(t => /^Next run\s+Nightly bump · in 2h 20m$/.test(t))).toBe(true)
-  })
-  it('says so when nothing needs you', () => {
-    expect(dashboardLines({ threads: [], unread: () => false, step: () => null, machines: [], now: NOW })[0].text).toBe('All quiet. Nothing needs you.')
+  it('adds up spend, or says there is none to report', () => {
+    expect(todaySpend([machine(), machine({ id: 'n' })])).toBe(84.36)
+    expect(todaySpend([machine({ insights: insights({ usage: null }) })])).toBeNull()
   })
 })
 
@@ -134,17 +116,7 @@ describe('pageWindow', () => {
 
 describe('dashboard actions', () => {
   const approval = { kind: 'approval' as const, requestId: 'r1', itemId: 'i1', what: 'Run a command?', detail: 'pnpm migrate', options: [{ decision: 'accept', label: 'Allow' }, { decision: 'acceptForSession', label: 'Allow for session' }, { decision: 'decline', label: 'Deny' }] }
-  const question = { kind: 'question' as const, requestId: 'r2', itemId: 'i2', questions: [{ id: 'q', header: 'h', question: 'Which library?', options: [] }] }
-  const asking = thread({ id: 'a', title: 'Migrate billing', needsInput: true })
-  const input = { threads: [asking], unread: () => false, step: () => null, machines: [], now: NOW }
 
-  it('names what an asking thread is waiting on, and makes the line choosable when actions are on', () => {
-    const on = dashboardLines({ ...input, actions: true, request: () => approval })
-    expect(on[1]).toMatchObject({ text: '★ Migrate billing · Run a command? pnpm migrate', select: askKey(asking) })
-    expect(dashboardLines({ ...input, actions: true, request: () => question })[1].text).toBe('★ Migrate billing · Which library?')
-    expect(dashboardLines({ ...input, actions: false, request: () => approval })[1]).toMatchObject({ dim: true })
-    expect(dashboardLines({ ...input, actions: false, request: () => approval })[1].select).toBeUndefined()
-  })
   it('summarises requests, and handles an unknown one', () => {
     expect(requestSummary(null)).toBe('')
     expect(requestSummary(approval)).toBe('Run a command? pnpm migrate')
@@ -157,12 +129,6 @@ describe('dashboard actions', () => {
   it('does not treat a session-wide or lookalike id as a one-tap allow or deny', () => {
     expect(approvalDecisions({ ...approval, options: [{ decision: 'acceptForSession', label: 'Allow for session' }, { decision: 'decline', label: 'Deny' }] })).toEqual({ allow: null, deny: 'decline' })
     expect(approvalDecisions({ ...approval, options: [{ decision: 'accepted', label: 'Go' }, { decision: 'not_a_decline', label: 'Stop' }] })).toEqual({ allow: null, deny: null })
-  })
-  it('shows today against the budget on the spend line', () => {
-    const line = dashboardLines({ ...input, machines: [machine()], budget: 50 }).find(l => l.text.startsWith('Spend'))!
-    expect(line.text).toMatch(/today \$42\.18 of \$50 ·/)
-    expect(todaySpend([machine()])).toBe(42.18)
-    expect(todaySpend([machine({ insights: insights({ usage: null }) })])).toBeNull()
   })
 })
 

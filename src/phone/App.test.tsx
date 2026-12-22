@@ -56,6 +56,24 @@ describe('phone in demo mode', () => {
     expect(getSwitch().getAttribute('aria-checked')).toBe(String(!initial))
   })
 
+  it('pins and unpins a thread, and says why it could not', async () => {
+    const fleet = await open()
+    fireEvent.click(screen.getByText('Try the demo'))
+    const pinned = () => fleet.state.threads.some(t => t.title.startsWith('Bump Node'))
+    fireEvent.click(await screen.findByRole('button', { name: /^Pin Bump Node/ }))
+    await waitFor(() => expect(pinned()).toBe(true))
+    expect((await screen.findByRole('status')).textContent).toContain('Pinned')
+    fireEvent.click(screen.getByText(/Show \d+ more/))
+    const unpin = () => screen.getByRole<HTMLButtonElement>('button', { name: /^Unpin Bump Node/ })
+    await waitFor(() => expect(unpin().disabled).toBe(false))
+    vi.spyOn(fleet.machine('demo')!, 'setPinned').mockRejectedValueOnce(new Error('T3 is offline'))
+    fireEvent.click(unpin())
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('T3 is offline'))
+    await waitFor(() => expect(unpin().disabled).toBe(false))
+    fireEvent.click(unpin())
+    await waitFor(() => expect(pinned()).toBe(false))
+  })
+
   it('goes back to the home screen with the arrow', async () => {
     await open()
     fireEvent.click(screen.getByText('Try the demo'))
