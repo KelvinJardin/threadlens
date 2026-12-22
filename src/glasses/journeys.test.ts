@@ -1,0 +1,423 @@
+import * as sdk from '@evenrealities/even_hub_sdk'
+import type { EvenHubEvent } from '@evenrealities/even_hub_sdk'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { speech } from '../../test/t3Server'
+import { Fleet } from '../fleet'
+import type { Net } from '../net'
+import type { NewThreadSettings } from '../settings'
+import { GlassesController } from './controller'
+
+/**
+ * Whole journeys on the glasses against the demo machine. They read what the display shows and pick menu
+ * items by name, so they hold however the controller is organised inside.
+ */
+
+const T = sdk.OsEventTypeList
+interface TextBox { containerName?: string; content?: string }
+interface PageDraw { textObject?: TextBox[]; menuObject?: { menuItems?: Array<{ itemID?: number; itemName?: string }> } }
+
+async function glasses({ demo = true, settings = {} as Partial<NewThreadSettings> } = {}) {
+  const data = new Map<string, string>()
+  const store = { get: async (k: string) => data.get(k) ?? null, set: async (k: string, v: string) => void data.set(k, v), remove: async (k: string) => void data.delete(k) }
+  const fetch = vi.fn(async () => { throw new Error('The demo must not use the network') })
+  const fleet = new Fleet({ fetch, WebSocket, inEven: false } as unknown as Net, store, 'test')
+  await fleet.init()
+  if (demo) await fleet.startDemo()
+  await fleet.updateSettings(settings)
+
+  const boxes = new Map<string, string>()
+  let menu: Array<{ itemID?: number; itemName?: string }> = []
+  let handler: (event: EvenHubEvent) => void = () => {}
+  const show = (page: PageDraw) => {
+    boxes.clear()
+    for (const box of page.textObject ?? []) boxes.set(box.containerName!, box.content ?? '')
+    menu = page.menuObject?.menuItems ?? []
+  }
+  const bridge = {
+    onEvenHubEvent: (fn: typeof handler) => { handler = fn; return () => {} },
+    createStartUpPageContainer: async (page: PageDraw) => { show(page); return 0 },
+    rebuildPageContainer: async (page: PageDraw) => { show(page); return true },
+    textContainerUpgrade: async (box: TextBox) => { boxes.set(box.containerName!, box.content ?? ''); return true },
+    updateImageRawData: async () => 0,
+    shutDownPageContainer: vi.fn(async () => true),
+    audioControl: vi.fn(async () => true),
+  }
+  await new GlassesController(sdk, bridge as never, fleet, store).start()
+
+  const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms)
+  const send = async (event: unknown) => { handler(event as EvenHubEvent); await wait(400) }
+  const g = {
+    fleet, bridge, fetch, wait,
+    demo: () => fleet.machine('demo')!,
+    text: (box: string) => (boxes.get(box) ?? '').trim(),
+    screen: () => [...boxes.values()].join('\n'),
+    menu: () => menu.map(i => i.itemName),
+    async pick(name: string) {
+      const item = menu.find(i => i.itemName === name || i.itemName === `● ${name}`)
+      if (!item) throw new Error(`No "${name}" in the menu: ${g.menu().join(', ')}`)
+      await send({ menuItemClickEvent: { itemID: item.itemID } })
+    },
+    tap: () => send({ textEvent: {} }),
+    doubleTap: () => send({ sysEvent: { eventType: T.DOUBLE_CLICK_EVENT } }),
+    down: () => send({ textEvent: { eventType: T.SCROLL_BOTTOM_EVENT } }),
+    up: () => send({ textEvent: { eventType: T.SCROLL_TOP_EVENT } }),
+    press: () => send({ sysEvent: { eventType: T.LONG_PRESS_EVENT } }),
+    release: () => send({ sysEvent: { eventType: T.LONG_PRESS_RELEASE_EVENT } }),
+    speak: () => send({ audioEvent: { audioPcm: speech() } }),
+    /** Swipes down until the highlighted line contains `text`. */
+    async choose(text: string) {
+      for (let i = 0; i < 25; i++) {
+        if (g.text('selected').includes(text)) return
+        await g.down()
+      }
+      throw new Error(`"${text}" cannot be highlighted:\n${g.screen()}`)
+    },
+    async open(title: string) { await g.choose(title); await g.tap() },
+  }
+  return g
+}
+
+beforeEach(() => { vi.useFakeTimers({ now: new Date('2026-12-22T10:00:00Z') }) })
+afterEach(() => { vi.clearAllTimers(); vi.useRealTimers() })
+
+describe('getting around', () => {
+  it('starts the demo from the unpaired screen, without the network', async () => {
+    const g = await glasses({ demo: false })
+    expect(g.screen()).toContain('Tap to try the demo')
+    await g.tap()
+    expect(g.screen()).toContain('Fix flaky checkout')
+    expect(g.fetch).not.toHaveBeenCalled()
+  })
+
+  it('opens a thread, reads back, returns to the newest message and goes home', async () => {
+    const g = await glasses()
+    await g.open('Fix flaky checkout')
+    expect(g.text('head')).toContain('Fix flaky checkout')
+    const latest = g.text('body')
+    await g.up()
+    await g.up()
+    expect(g.text('body')).not.toBe(latest)
+    expect(g.text('status')).toContain('tap for latest')
+    await g.tap()
+    expect(g.text('body')).toBe(latest)
+    await g.doubleTap()
+    expect(g.text('selected')).toContain('Fix flaky checkout')
+  })
+
+  it('goes back to the first page on double tap, then leaves the app', async () => {
+    const g = await glasses()
+    await g.pick('Chats')
+    await g.choose('Spike: cache')
+    await g.doubleTap()
+    expect(g.screen()).toContain('Fix flaky checkout')
+    expect(g.screen()).not.toContain('Spike: cache')
+    expect(g.bridge.shutDownPageContainer).not.toHaveBeenCalled()
+    await g.doubleTap()
+    expect(g.bridge.shutDownPageContainer).toHaveBeenCalledOnce()
+  })
+
+  it('jumps to the top of the list', async () => {
+    const g = await glasses()
+    await g.choose('Onboarding')
+    await g.pick('Jump to top')
+    expect(g.text('selected')).toContain('New thread')
+  })
+})
+
+describe('answering the agent', () => {
+  it('sends an approval with one tap on the chosen option', async () => {
+    const g = await glasses()
+    const respond = vi.spyOn(g.demo(), 'respond')
+    await g.open('Migrate billing')
+    expect(g.text('status')).toContain('tap to answer')
+    await g.tap()
+    expect(g.screen()).toContain('pnpm db:migrate')
+    await g.choose('Deny')
+    await g.tap()
+    expect(respond).toHaveBeenCalledWith('d2', 'r-d2', { decision: 'decline' })
+    expect(g.text('status')).toContain('answer sent')
+  })
+
+  it('walks through a single choice and a multiple choice, then sends both', async () => {
+    const g = await glasses()
+    const respond = vi.spyOn(g.demo(), 'respond')
+    await g.open('Pick a charting')
+    await g.tap()
+    await g.choose('Visx')
+    await g.tap()
+    expect(g.screen()).toContain('Which charts are needed')
+    await g.choose('Done')
+    await g.tap()
+    expect(g.text('status')).toContain('Pick at least one')
+    expect(respond).not.toHaveBeenCalled()
+    await g.up()
+    await g.tap()
+    await g.up()
+    await g.tap()
+    await g.tap() // unticks it again
+    await g.choose('Done')
+    await g.tap()
+    expect(respond).toHaveBeenCalledWith('d7', 'r-d7', { answers: { lib: 'Visx', charts: ['Heatmap'] } })
+  })
+
+  it('backs out without answering', async () => {
+    const g = await glasses()
+    const respond = vi.spyOn(g.demo(), 'respond')
+    await g.open('Pick a charting')
+    await g.tap()
+    await g.doubleTap()
+    expect(g.text('status')).toContain('tap to answer')
+    expect(respond).not.toHaveBeenCalled()
+  })
+
+  it('keeps the question open when the server refuses the answer', async () => {
+    const g = await glasses()
+    vi.spyOn(g.demo(), 'respond').mockRejectedValue(new Error('Already answered'))
+    await g.open('Migrate billing')
+    await g.tap()
+    await g.tap()
+    expect(g.screen()).toContain('Already answered')
+    expect(g.screen()).toContain('pnpm db:migrate')
+  })
+})
+
+describe('dashboard', () => {
+  it('needs two taps to allow an approval, and a swipe takes back the first', async () => {
+    const g = await glasses()
+    const respond = vi.spyOn(g.demo(), 'respond')
+    await g.pick('Dashboard')
+    await g.choose('Migrate billing')
+    await g.tap()
+    expect(g.text('status')).toContain('tap again to allow')
+    await g.up()
+    await g.choose('Migrate billing')
+    await g.tap()
+    expect(respond).not.toHaveBeenCalled()
+    await g.tap()
+    expect(respond).toHaveBeenCalledWith('d2', 'r-d2', { decision: 'accept' })
+  })
+
+  it('forgets a first tap after a few seconds', async () => {
+    const g = await glasses()
+    const respond = vi.spyOn(g.demo(), 'respond')
+    await g.pick('Dashboard')
+    await g.choose('Migrate billing')
+    await g.tap()
+    await g.wait(10_000)
+    await g.tap()
+    expect(respond).not.toHaveBeenCalled()
+  })
+
+  it('denies from the menu, and opens a question to answer it', async () => {
+    const g = await glasses()
+    const respond = vi.spyOn(g.demo(), 'respond')
+    await g.pick('Dashboard')
+    await g.choose('Migrate billing')
+    await g.pick('Deny')
+    expect(respond).toHaveBeenCalledWith('d2', 'r-d2', { decision: 'decline' })
+    await g.choose('Pick a charting')
+    await g.tap()
+    expect(g.text('head')).toContain('Pick a charting')
+  })
+})
+
+describe('usage and tasks', () => {
+  it('spends a reset credit only after a second tap', async () => {
+    const g = await glasses()
+    const reset = vi.spyOn(g.demo(), 'resetLimit')
+    await g.pick('Usage')
+    await g.choose('Codex')
+    await g.tap()
+    expect(g.text('head')).toContain('Codex accounts')
+    await g.choose('alex')
+    await g.tap()
+    expect(g.text('status')).toContain('tap again to spend a reset credit')
+    expect(reset).not.toHaveBeenCalled()
+    await g.tap()
+    expect(reset).toHaveBeenCalledOnce()
+    expect(g.text('status')).toContain('Limit reset')
+    await g.tap()
+    expect(g.text('status')).toContain('no reset credits')
+    await g.doubleTap()
+    expect(g.text('head')).toContain('Usage')
+  })
+
+  it('runs a task after a second tap, and pauses and resumes it from the menu', async () => {
+    const g = await glasses()
+    const run = vi.spyOn(g.demo(), 'runTask')
+    await g.pick('Scheduled tasks')
+    await g.choose('PRs & deploys page')
+    await g.tap()
+    expect(run).not.toHaveBeenCalled()
+    await g.tap()
+    expect(run).toHaveBeenCalledWith('k2')
+    await g.pick('Pause')
+    await g.choose('PRs & deploys page')
+    await g.tap()
+    expect(g.text('status')).toContain('Paused')
+    expect(run).toHaveBeenCalledOnce()
+    await g.pick('Resume')
+    expect(g.menu()).toContain('Pause')
+  })
+})
+
+describe('thread menu', () => {
+  it('sends a quick reply', async () => {
+    const g = await glasses({ settings: { quickReplies: ['Ship it'] } })
+    const sendText = vi.spyOn(g.demo(), 'sendText')
+    await g.open('Release notes')
+    await g.pick('Ship it')
+    expect(sendText).toHaveBeenCalledWith(expect.objectContaining({ id: 'd3' }), 'Ship it')
+    expect(g.text('status')).toContain('sent: Ship it')
+    expect(g.text('body')).toContain('Ship it')
+  })
+
+  it('settles a thread and brings it back with undo', async () => {
+    const g = await glasses()
+    await g.open('Release notes')
+    await g.pick('Settle')
+    expect(g.text('head')).toContain('settled')
+    expect(g.fleet.state.threads.some(t => t.id === 'd3')).toBe(false)
+    await g.pick('Undo settle')
+    expect(g.fleet.state.threads.some(t => t.id === 'd3')).toBe(true)
+  })
+
+  it('stops, unpins and snoozes', async () => {
+    const g = await glasses()
+    const snooze = vi.spyOn(g.demo(), 'snoozeThread')
+    await g.open('Fix flaky checkout')
+    await g.pick('Stop')
+    expect(g.demo().thread('d1')?.status).toBe('interrupted')
+    await g.pick('Unpin thread')
+    expect(g.demo().isPinned('d1')).toBe(false)
+    await g.doubleTap()
+    await g.choose('Release notes')
+    await g.pick('Snooze until tomorrow')
+    expect(snooze).toHaveBeenCalledWith('d3', expect.any(String))
+  })
+
+  it('shows why an action failed', async () => {
+    const g = await glasses()
+    vi.spyOn(g.demo(), 'stopThread').mockRejectedValue(new Error('Nothing is running'))
+    await g.open('Fix flaky checkout')
+    await g.pick('Stop')
+    expect(g.text('status')).toContain('Nothing is running')
+  })
+})
+
+describe('alerts', () => {
+  it('announces a thread that finished, and opens it from the menu', async () => {
+    const g = await glasses({ settings: { alerts: { needsYou: true, finished: true, failed: true, pageUpdated: true, limitPercent: 0 } as never } })
+    await g.demo().sendText({ id: 'd3', status: 'completed' }, 'One more change')
+    await g.wait(6_000)
+    expect(g.text('head')).toContain('Release notes')
+    const open = g.menu().find(name => name?.startsWith('Open:'))
+    await g.pick(open!)
+    expect(g.text('body')).toContain('One more change')
+  })
+
+  it('stays quiet when alerts are off', async () => {
+    const g = await glasses({ settings: { alerts: { needsYou: false, finished: false, failed: false, pageUpdated: false, limitPercent: 0 } as never } })
+    await g.demo().sendText({ id: 'd3', status: 'completed' }, 'One more change')
+    await g.wait(6_000)
+    expect(g.demo().thread('d3')?.status).toBe('completed')
+    expect(g.text('head')).toContain('2 need you')
+    expect(g.menu().some(name => name?.startsWith('Open:'))).toBe(false)
+  })
+})
+
+describe('pages made by threads', () => {
+  it('shows the page and asks its thread for an update', async () => {
+    const g = await glasses()
+    const sendText = vi.spyOn(g.demo(), 'sendText')
+    await g.pick('PRs & deploys')
+    expect(g.text('body')).toContain('PRs waiting on review (3)')
+    expect(g.screen()).not.toContain('<svg')
+    await g.pick('Update this page')
+    expect(sendText).toHaveBeenCalledWith(expect.objectContaining({ id: 'p1' }), expect.stringContaining('Update this page now'))
+  })
+})
+
+describe('talking', () => {
+  it('pauses for a notification, then sends the whole recording', async () => {
+    const g = await glasses({ settings: { sendDelay: 0 } })
+    const sendVoice = vi.spyOn(g.demo(), 'sendVoice')
+    await g.open('Release notes')
+    await g.press()
+    await g.speak()
+    expect(g.text('status')).toContain('REC')
+    await g.doubleTap()
+    expect(g.text('status')).toContain('paused')
+    await g.press()
+    await g.speak()
+    await g.release()
+    expect(sendVoice).toHaveBeenCalledOnce()
+    // Two seconds of 16-bit, 16 kHz audio plus the WAV header.
+    expect((sendVoice.mock.calls[0] as unknown[] as [unknown, Uint8Array])[1]?.byteLength).toBeGreaterThan(64_000)
+  })
+
+  it('discards a paused recording on a swipe', async () => {
+    const g = await glasses({ settings: { sendDelay: 0 } })
+    const sendVoice = vi.spyOn(g.demo(), 'sendVoice')
+    await g.open('Release notes')
+    await g.press()
+    await g.speak()
+    await g.doubleTap()
+    await g.down()
+    expect(g.text('status')).toContain('Recording discarded')
+    await g.release()
+    expect(sendVoice).not.toHaveBeenCalled()
+  })
+
+  it('keeps a hands-free recording going until a tap', async () => {
+    const g = await glasses({ settings: { sendDelay: 0 } })
+    const sendVoice = vi.spyOn(g.demo(), 'sendVoice')
+    await g.open('Release notes')
+    await g.pick('Record hands-free')
+    await g.release()
+    await g.speak()
+    await g.down()
+    expect(sendVoice).not.toHaveBeenCalled()
+    await g.tap()
+    expect(sendVoice).toHaveBeenCalledOnce()
+  })
+
+  it('says so when the microphone cannot open', async () => {
+    const g = await glasses()
+    g.bridge.audioControl.mockResolvedValue(false)
+    await g.open('Release notes')
+    await g.press()
+    expect(g.text('status')).toContain('Mic unavailable')
+  })
+
+  it('starts a thread in the chosen project and opens it', async () => {
+    const g = await glasses({ settings: { sendDelay: 0 } })
+    const launch = vi.spyOn(g.demo(), 'launch')
+    await g.tap()
+    await g.down()
+    const project = g.fleet.state.settings.projectId
+    expect(project).not.toBe('scratch')
+    await g.press()
+    await g.speak()
+    await g.release()
+    expect(launch.mock.calls[0][0].settings.projectId).toBe(project)
+    await g.wait(3_000)
+    expect(g.text('body')).toContain('New thread started')
+  })
+
+  it('answers a question by voice with the words the server heard', async () => {
+    const g = await glasses()
+    vi.spyOn(g.demo(), 'transcribe').mockResolvedValue('Something lighter')
+    const respond = vi.spyOn(g.demo(), 'respond')
+    await g.open('Pick a charting')
+    await g.tap()
+    await g.press()
+    await g.speak()
+    await g.release()
+    await g.choose('Line')
+    await g.tap()
+    await g.choose('Done')
+    await g.tap()
+    expect(respond).toHaveBeenCalledWith('d7', 'r-d7', { answers: { lib: 'Something lighter', charts: ['Line'] } })
+  })
+})

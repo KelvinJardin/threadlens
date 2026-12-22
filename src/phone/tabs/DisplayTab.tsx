@@ -12,7 +12,7 @@ const toggleField = (fields: ListField[], field: ListField, on: boolean): ListFi
 function WidgetKey({ fleet }: { fleet: Fleet }) {
   const [key, setKey] = useState<string | null>(null)
   const [saved, setSaved] = useState('')
-  useEffect(() => { void fleet.widgetKey().then(k => { setKey(k); setSaved(k) }) }, [fleet])
+  useEffect(() => { void fleet.widgetKey().then(k => { setKey(typed => typed ?? k); setSaved(k) }) }, [fleet])
   useEffect(() => {
     if (key === null || key.trim() === saved) return
     const timer = setTimeout(() => void fleet.setWidgetKey(key).then(() => setSaved(key.trim())), 600)

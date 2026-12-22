@@ -7,7 +7,7 @@ export default defineConfig({
     include: ['src/**/*.test.{ts,tsx}', 'scripts/**/*.test.mjs'],
     coverage: {
       provider: 'v8',
-      thresholds: { lines: 65, statements: 61, functions: 58, branches: 53 },
+      thresholds: { lines: 89, statements: 85, functions: 86, branches: 77 },
       include: ['src/**/*.{ts,tsx}'],
       exclude: ['**/*.test.{ts,tsx}', '**/*.d.ts'],
       reporter: ['text-summary', 'json-summary', 'lcovonly', 'html'],

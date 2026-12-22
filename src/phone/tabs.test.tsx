@@ -1,0 +1,218 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { t3Server } from '../../test/t3Server'
+import { Fleet } from '../fleet'
+import type { Net } from '../net'
+import { DEFAULT_SETTINGS } from '../settings'
+import { App } from './App'
+
+function memoryStore(): ConstructorParameters<typeof Fleet>[1] {
+  const data = new Map<string, string>()
+  return { get: async k => data.get(k) ?? null, set: async (k, v) => void data.set(k, v), remove: async k => void data.delete(k) }
+}
+
+const offline = { fetch: async () => { throw new Error('Unexpected network access') }, WebSocket, inEven: false } as unknown as Net
+let fleet: Fleet
+
+/** The app with the demo running, on the given tab. */
+async function openTab(name: string) {
+  fleet = new Fleet(offline, memoryStore(), 'test')
+  await fleet.init()
+  await fleet.startDemo()
+  render(<App fleet={fleet} />)
+  fireEvent.click(await screen.findByRole('tab', { name }))
+}
+
+/** Picks an option in the dropdown on the settings row labelled `row`. */
+async function choose(row: string, option: string | RegExp) {
+  const line = screen.getByText(row, { selector: 'span' }).parentElement!
+  fireEvent.click(within(line).getByRole('button'))
+  const options = await screen.findAllByRole('button', { name: option })
+  fireEvent.click(options.at(-1)!)
+}
+const saved = (check: () => void) => waitFor(check, { timeout: 2_000 })
+
+beforeEach(() => {
+  vi.stubGlobal('scrollTo', vi.fn())
+  vi.stubGlobal('confirm', vi.fn(() => true))
+  const data = new Map<string, string>()
+  for (const name of ['localStorage', 'sessionStorage']) {
+    vi.stubGlobal(name, { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => data.set(k, v), removeItem: (k: string) => data.delete(k) })
+  }
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+})
+afterEach(() => {
+  cleanup()
+  for (const m of fleet.state.machines) fleet.machine(m.id)?.stop()
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+describe('Voice', () => {
+  it('saves how voice messages are sent', async () => {
+    await openTab('Voice')
+    fireEvent.click(screen.getByRole('switch', { name: 'Transcribe on my T3 machine' }))
+    await choose('Time to cancel', 'Send right away')
+    await saved(() => expect(fleet.state.settings).toMatchObject({ transcribeOnServer: false, sendDelay: 0 }))
+  })
+
+  it('saves edited quick replies without the blank ones, and restores the defaults', async () => {
+    await openTab('Voice')
+    fireEvent.change(screen.getByLabelText('Quick reply 1'), { target: { value: 'Looks good' } })
+    fireEvent.change(screen.getByLabelText('Quick reply 2'), { target: { value: '  ' } })
+    await saved(() => expect(fleet.state.settings.quickReplies).toEqual(['Looks good', ...DEFAULT_SETTINGS.quickReplies.slice(2)]))
+    fireEvent.click(screen.getAllByText('Remove')[0])
+    await saved(() => expect(fleet.state.settings.quickReplies).toEqual(DEFAULT_SETTINGS.quickReplies.slice(2)))
+    fireEvent.click(screen.getByText('Reset to default'))
+    await saved(() => expect(fleet.state.settings.quickReplies).toEqual(DEFAULT_SETTINGS.quickReplies))
+  })
+
+  it('saves the text around voice messages', async () => {
+    await openTab('Voice')
+    fireEvent.change(screen.getByLabelText('Text added to voice messages'), { target: { value: 'Be brief' } })
+    fireEvent.change(screen.getByLabelText('Instructions sent with voice messages'), { target: { value: 'Use whisper' } })
+    await saved(() => expect(fleet.state.settings).toMatchObject({ voiceNote: 'Be brief', voicePrompt: 'Use whisper' }))
+  })
+
+  it('sets what new threads start with, from what the machine offers', async () => {
+    await openTab('Voice')
+    await screen.findByText('Default (demo-model)')
+    await choose('Project', 'storefront')
+    await choose('Model', 'Demo model · Demo')
+    await saved(() => expect(fleet.state.settings).toMatchObject({ projectId: 'web', instanceId: 'demo', model: 'demo-model' }))
+  })
+})
+
+describe('Pages', () => {
+  it('hides a page and moves the opening page off it', async () => {
+    await openTab('Pages')
+    expect(fleet.state.settings.startPage).toBe('pinned')
+    fireEvent.click(screen.getAllByRole('switch')[0])
+    await saved(() => expect(fleet.state.settings.pages).not.toContain('pinned'))
+    expect(fleet.state.settings.pages).toContain(fleet.state.settings.startPage)
+  })
+
+  it('renames and removes a page made by a thread', async () => {
+    await openTab('Pages')
+    fireEvent.change(screen.getByLabelText('Page name'), { target: { value: 'My PRs' } })
+    await saved(() => expect(fleet.state.settings.threadPages[0].title).toBe('My PRs'))
+    fireEvent.click(screen.getByText('Remove'))
+    await saved(() => expect(fleet.state.settings.threadPages).toEqual([]))
+    expect(fleet.state.threads.concat(fleet.state.others).some(t => t.id === 'p1')).toBe(true)
+  })
+
+  it('makes a page from a description', async () => {
+    await openTab('Pages')
+    const make = screen.getByText('Make page').closest('button')!
+    expect(make.disabled).toBe(true)
+    fireEvent.change(screen.getByLabelText('What the new page should show'), { target: { value: 'Open incidents' } })
+    fireEvent.click(make)
+    expect((await screen.findByRole('status')).textContent).toContain('Page added')
+    expect(fleet.state.settings.threadPages.at(-1)?.title).toBe('Open incidents')
+  })
+
+  it('says why a page could not be made, and keeps the description', async () => {
+    await openTab('Pages')
+    vi.spyOn(fleet.machine('demo')!, 'launch').mockRejectedValue(new Error('No model configured'))
+    const idea = screen.getByLabelText('What the new page should show') as HTMLTextAreaElement
+    fireEvent.change(idea, { target: { value: 'Open incidents' } })
+    fireEvent.click(screen.getByText('Make page'))
+    expect((await screen.findByRole('status')).textContent).toContain('No model configured')
+    expect(idea.value).toBe('Open incidents')
+    expect(fleet.state.settings.threadPages).toHaveLength(1)
+  })
+
+  it('turns an existing thread into a page', async () => {
+    await openTab('Pages')
+    await choose('Use a thread', 'Release notes for 2.4')
+    await saved(() => expect(fleet.state.settings.threadPages.at(-1)).toMatchObject({ threadId: 'd3', title: 'Release notes for 2.4' }))
+  })
+})
+
+describe('Display', () => {
+  it('saves density, scrolling, clock and list details', async () => {
+    await openTab('Display')
+    await choose('Density', /compact/i)
+    await choose('Each swipe scrolls', /screen/i)
+    await choose('Clock', /24/)
+    fireEvent.click(screen.getByRole('switch', { name: 'Show per-model limits' }))
+    await saved(() => expect(fleet.state.settings).toMatchObject({ density: 'compact', scrollBy: 'page', clock: '24h', perModelLimits: false }))
+  })
+
+  it('saves the widget key', async () => {
+    await openTab('Display')
+    fireEvent.change(screen.getByLabelText('Widget key'), { target: { value: ' secret ' } })
+    await waitFor(async () => expect(await fleet.widgetKey()).toBe('secret'), { timeout: 2_000 })
+  })
+})
+
+describe('Machines', () => {
+  const swipe = (title: string, by: number) => {
+    const row = screen.getByText(title).parentElement!.parentElement!
+    fireEvent.touchStart(row, { touches: [{ clientX: 100, clientY: 0 }] })
+    fireEvent.touchMove(row, { touches: [{ clientX: 100 + by / 4, clientY: 0 }] })
+    fireEvent.touchMove(row, { touches: [{ clientX: 100 + by, clientY: 0 }] })
+    fireEvent.touchEnd(row)
+  }
+
+  /** The real client against a pretend T3 server, starting unpaired. */
+  async function unpaired() {
+    const server = t3Server()
+    const answer = server.fetch.getMockImplementation()!
+    const exchange = vi.fn()
+    server.fetch.mockImplementation(async (input, init) => {
+      if (!input.endsWith('/oauth/token')) return answer(input, init)
+      const form = init!.body as URLSearchParams
+      exchange(form.get('subject_token'), form.get('scope'))
+      if (form.get('subject_token') !== 'good-code') return Response.json({}, { status: 400 })
+      return Response.json({ access_token: server.session.accessToken, expires_in: 3600, scope: 'orchestration:read orchestration:operate' })
+    })
+    fleet = new Fleet(server.net, memoryStore(), 'test')
+    await fleet.init()
+    render(<App fleet={fleet} />)
+    return { server, exchange }
+  }
+  const pair = (code: string) => {
+    fireEvent.change(screen.getByLabelText('Server address or pairing link'), { target: { value: 'box.example.ts.net' } })
+    fireEvent.change(screen.getByLabelText('Pairing code'), { target: { value: code } })
+    fireEvent.click(screen.getByText('Connect'))
+  }
+
+  it('explains a rejected code, then pairs with a good one', async () => {
+    const { exchange } = await unpaired()
+    pair('old-code')
+    await screen.findByText(/Pairing code rejected/)
+    expect(fleet.state.machines).toEqual([])
+    pair('good-code')
+    await saved(() => expect(fleet.state.machines.map(m => m.label)).toEqual(['Box']))
+    expect(exchange).toHaveBeenLastCalledWith('good-code', 'orchestration:read orchestration:operate')
+  })
+
+  it('tests the connection, turns the machine off and on, and removes it after asking', async () => {
+    await unpaired()
+    pair('good-code')
+    fireEvent.click(await screen.findByRole('tab', { name: 'Machines' }))
+    fireEvent.click(await screen.findByText('Test'))
+    await screen.findByText('Live connection')
+    expect(screen.queryByText('Failed')).toBeNull()
+
+    swipe('Box', 80)
+    fireEvent.click(screen.getByText('Turn off'))
+    await saved(() => expect(fleet.state.offMachines).toHaveLength(1))
+    expect(fleet.state.threads).toEqual([])
+    swipe('Box', 80)
+    fireEvent.click(await screen.findByText('Turn on'))
+    await saved(() => expect(fleet.state.machines).toHaveLength(1))
+
+    vi.mocked(confirm).mockReturnValueOnce(false)
+    swipe('Box', -80)
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    expect(fleet.state.machines).toHaveLength(1)
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull())
+    swipe('Box', -80)
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    await saved(() => expect(fleet.state.machines).toEqual([]))
+    expect(fleet.state.notice).toContain('t3 auth session')
+  })
+})
