@@ -40,6 +40,16 @@ For a fast pass, `npm run lint` runs ESLint on TypeScript, React hooks and Node 
 
 Push the branch to your fork and [open a pull request against main](https://github.com/astorrer/threadlens/compare). Describe what changed, how you tested it and what remains unverified. Documentation fixes are welcome too.
 
+## Tests and coverage
+
+GitHub runs these on every pull request, and all of them must pass:
+
+- **Overall coverage** cannot drop below the minimums in [vitest.config.ts](vitest.config.ts). `npm run check` includes this.
+- **Changed lines** in `src/` need 80% coverage. After `npm run check`, commit your work, run `git fetch origin` and `npm run coverage:diff` to list uncovered lines. In a fork, compare with the main repository: `npm run coverage:diff -- upstream/main`.
+- **Glasses navigation** runs in the Even Hub simulator and compares three screens with the images in `assets/screenshots/`. On x64 Linux with a display, run `npm run test:simulator`.
+
+Phone interface tests live beside the code as `*.test.tsx`; [App.test.tsx](src/phone/App.test.tsx) is a starting point. If you change a tested glasses screen on purpose, download `test-results` from the failed run, check the new frame and replace the matching reference image in the same PR.
+
 ## Branches and reviews
 
 Start a short-lived branch from current `main`. Use a descriptive name such as `fix/voice-countdown` or `feat/thread-reader`. Open one PR per change. Keep it current with `main`, resolve review threads and pass `test-and-pack`. First-time contributors may need a maintainer to approve the workflow run.
