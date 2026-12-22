@@ -4,13 +4,11 @@
 
 [Field guide](https://github.com/astorrer/threadlens/wiki) · [Setup](#setup) · [Full reference](docs/REFERENCE.md) · [Privacy](PRIVACY.md) · [Contribute](CONTRIBUTING.md)
 
-| Find the thread that needs you | Manage it from the glasses |
-| --- | --- |
-| ![Threads with running and waiting states](assets/screenshots/list.png) | ![Thread list menu with Settle, Snooze and Unpin](assets/screenshots/menu.png) |
-| **Choose a project for a voice request** | **Read a table without scrolling sideways** |
-| ![New thread with a project picker](assets/screenshots/compose.png) | ![Build results formatted as labelled rows](assets/screenshots/table.png) |
-| **Swipe through what needs you and each machine** | **See what is left across your accounts** |
-| ![Dashboard card listing two threads that need you](assets/screenshots/dashboard.png) | ![Usage limits for Claude and Codex accounts](assets/screenshots/usage.png) |
+<table>
+  <tr><td width="50%"><b>Find the thread that needs you</b><br><img src="assets/screenshots/list.png" width="100%" alt="Threads with running and waiting states"></td><td width="50%"><b>Manage it from the glasses</b><br><img src="assets/screenshots/menu.png" width="100%" alt="Thread list menu with Settle, Snooze and Unpin"></td></tr>
+  <tr><td width="50%"><b>Choose a project for a voice request</b><br><img src="assets/screenshots/compose.png" width="100%" alt="New thread with a project picker"></td><td width="50%"><b>Read a table without scrolling sideways</b><br><img src="assets/screenshots/table.png" width="100%" alt="Build results formatted as labelled rows"></td></tr>
+  <tr><td width="50%"><b>Swipe through what needs you and each machine</b><br><img src="assets/screenshots/dashboard.png" width="100%" alt="Dashboard card listing two threads that need you"></td><td width="50%"><b>See what is left across your accounts</b><br><img src="assets/screenshots/usage.png" width="100%" alt="Usage limits for Claude and Codex accounts"></td></tr>
+</table>
 
 *Even Hub simulator captures using sample threads.*
 
@@ -18,11 +16,10 @@
 
 Run `npm run check` after `npm ci` to run the same lint, test, build and store checks as [GitHub Actions](https://github.com/astorrer/threadlens/actions/workflows/checks.yml). [Contributor workflow](CONTRIBUTING.md) · [Even Hub releases](docs/RELEASING.md) · [Security reporting](SECURITY.md)
 
-## What’s new in 0.4.0
+## What’s new in 1.0.0
 
-- **Send what T3 suggests.** When a thread finishes, T3’s suggested next message shows in full under it and leads the menu. Turn on **Suggest next prompt** in T3 under Settings → Labs.
-- **One swipe, one step.** If the glasses report a swipe twice, cards and lists no longer skip.
-- **Swipe check** under Help shows what the glasses reported.
+- **First public release** on Even Hub.
+- **Double tap always leaves** from the setup and offline screens, whichever page was open before.
 
 [Earlier releases](CHANGELOG.md)
 
@@ -45,9 +42,9 @@ Run `npm run simulate` in another terminal and tap the first screen for the demo
 
 ## On your phone
 
-| Follow and pin threads | Pair a machine | Get help |
-| --- | --- | --- |
-| ![Threads](assets/screenshots/phone-threads.png) | ![Machines](assets/screenshots/phone-machines.png) | ![Help](assets/screenshots/phone-help.png) |
+<table>
+  <tr><td width="33%"><b>Follow and pin threads</b><br><img src="assets/screenshots/phone-threads.png" width="100%" alt="Threads"></td><td width="33%"><b>Pair a machine</b><br><img src="assets/screenshots/phone-machines.png" width="100%" alt="Machines"></td><td width="33%"><b>Get help</b><br><img src="assets/screenshots/phone-help.png" width="100%" alt="Help"></td></tr>
+</table>
 
 New installs use **Auto** for new threads. Set your preference in **Voice → Permissions**. Saved choices and existing threads keep their settings. Server transcription can start during the countdown, before the message goes to the thread.
 

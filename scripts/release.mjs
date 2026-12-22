@@ -62,8 +62,15 @@ for (const [, name] of shots) {
   const bytes = readFileSync('store/screenshots/' + name)
   const image = PNG.sync.read(bytes)
   assert.deepEqual([image.width, image.height], [576, 288], name)
+  assert(image.data.some((v, i) => i % 4 === 3 && v === 0), `${name} needs a transparent background`)
   add('screenshots/' + name, bytes)
 }
+const cover = PNG.sync.read(readFileSync('store/cover.png'))
+assert.deepEqual([cover.width, cover.height], [576, 288], 'cover.png')
+for (let i = 0; i < cover.data.length; i += 4) {
+  assert(cover.data[i] === cover.data[i + 1] && cover.data[i] === cover.data[i + 2], 'The cover must be greyscale')
+}
+add('cover.png', readFileSync('store/cover.png'))
 mkdirSync(output + '/screenshots', { recursive: true })
 const sums = []
 for (const [name, bytes] of files) {

@@ -2,6 +2,11 @@
 
 What changed for people using Thread Lens. The newest release is also in the [README](README.md).
 
+## 1.0.0
+
+- **First public release** on Even Hub.
+- **Double tap always leaves** from the setup and offline screens, whichever page was open before.
+
 ## 0.4.0
 
 - **Send what T3 suggests.** When a thread finishes, T3’s suggested next message shows in full under it and leads the menu. Turn on **Suggest next prompt** in T3 under Settings → Labs.

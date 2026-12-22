@@ -125,6 +125,22 @@ describe('getting around', () => {
     expect(g.bridge.shutDownPageContainer).toHaveBeenCalledOnce()
   })
 
+  it('leaves the app with one double tap when nothing is paired', async () => {
+    const g = await glasses({ demo: false })
+    await g.doubleTap()
+    expect(g.bridge.shutDownPageContainer).toHaveBeenCalledExactlyOnceWith(1)
+  })
+
+  it('leaves the app with one double tap after the last machine goes, whatever page was open', async () => {
+    const g = await glasses()
+    await g.pick('Dashboard')
+    await g.fleet.remove('demo')
+    await g.wait(400)
+    expect(g.screen()).toContain('Tap to try the demo')
+    await g.doubleTap()
+    expect(g.bridge.shutDownPageContainer).toHaveBeenCalledExactlyOnceWith(1)
+  })
+
   it('lands on pinned threads, with every other thread below a divider', async () => {
     const g = await glasses()
     expect(g.text('body')).toContain('Fix flaky checkout')

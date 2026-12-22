@@ -4,7 +4,7 @@ Only the Even Hub account holder publishes. GitHub Actions prepares a public pac
 
 ## 1. Prepare a candidate
 
-For a new version, open a short-lived release branch. Update the version in `app.json`, `package.json` and the root lockfile entries together. Update the release notes heading and text in [the store listing](../store/listing.md), the README's What’s new and the [changelog](../CHANGELOG.md). If screens changed, run `npm run screenshots`. Keep the package ID `io.github.astorrer.threadlens`. Run `npm ci` and `npm run check`, then merge the reviewed PR.
+For a new version, open a short-lived release branch. Update the version in `app.json`, `package.json` and the root lockfile entries together. Update the release notes heading and text in [the store listing](../store/listing.md), the README's What’s new and the [changelog](../CHANGELOG.md). If screens changed, run `npm run screenshots`. It saves the README’s images on black and the store’s on a transparent background. Keep the package ID `io.github.astorrer.threadlens`. Run `npm ci` and `npm run check`, then merge the reviewed PR.
 
 Choose the green [Thread Lens checks](https://github.com/astorrer/threadlens/actions/workflows/checks.yml) run on **main** for the intended commit. Download the artifact named `thread-lens-<full commit SHA>` within seven days. In a clean checkout of that commit, install dependencies with `npm ci`. Extract the artifact into an empty `build/release/` directory. Run these commands from the checkout root.
 
@@ -55,7 +55,7 @@ Promotion makes the build available to active testers. Invite additional testers
 
 ## 4. Submit for review
 
-In the [Even Hub portal](https://hub.evenrealities.com/), select the tested build. Review the listing, screenshots, [privacy policy](../PRIVACY.md), permissions and reviewer instructions. Submit for review and publish after approval. The CLI handles beta promotion. Public publication happens in the portal.
+In the [Even Hub portal](https://hub.evenrealities.com/), select the tested build. Use the files in `build/release/`, including the greyscale `cover.png`. Review the listing, screenshots, [privacy policy](../PRIVACY.md), permissions and reviewer instructions. Submit for review and publish after approval. The CLI handles beta promotion. Public publication happens in the portal.
 
 After publication, tag the tested commit as `vX.Y.Z` and record its SHA, package checksum and changes in a GitHub Release. If beta testing fails, stop promotion and select a known good eligible beta from the portal. For a public regression, assess impact, coordinate with Even Hub and prepare a higher patch version. Keep previous release records.
 
