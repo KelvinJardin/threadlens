@@ -11,8 +11,6 @@ export const LINE_PX = 27
  * firmware draws over a long line, and a line that spills wraps and pushes everything below it down.
  */
 export const SAFETY_PX = 14
-export const SCREEN_W = 576
-export const SCREEN_H = 288
 const FALLBACK_PX = 20
 
 export const charWidth = (char: string) => WIDTHS[char] ?? FALLBACK_PX

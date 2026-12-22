@@ -16,12 +16,12 @@
 3. `3-question.png`: answering an agent's question
 4. `4-multi-select.png`: a multi-select answer
 5. `5-answered.png`: the answer in the thread and the agent's reply
-6. `6-dashboard.png`: the dashboard: what needs you (with approve or deny), what is running, machines, spend, limits
+6. `6-dashboard.png`: the dashboard, a card for what needs you and one for each machine
 7. `7-usage.png`: usage across all your Claude and Codex accounts: how many are free, what resets first
 8. `8-thread-page.png`: a page a thread made, with a chart, kept up to date
 9. `10-usage-accounts.png`: each account's limits and when it comes back
 10. `11-tasks.png`: scheduled tasks, run or pause from the glasses
-11. `12-thread-actions.png` — pin, settle or stop a thread
+11. `12-thread-actions.png` — settle, snooze or unpin a thread
 12. `13-table.png` — a reply with a table
 13. `14-new-thread.png` — choose a project for a new thread
 
@@ -35,12 +35,12 @@ Thread Lens shows your T3 Code threads live: which agents are working, what each
 
 - Pages you choose and switch from the glasses menu: Threads, a Dashboard, Usage, Scheduled tasks
 - Usage across all your Claude and Codex accounts, even behind a proxy: how many are free, which resets first, what is left, per-account limits, reset credits
-- Dashboard: what needs you (allow or deny an approval from there), what is running, machines, spend, limits
+- Dashboard cards to swipe: what needs you (allow or deny an approval from there), then each machine with its threads, load, spend and limits
 - Your own pages: tell a thread what to show and it builds the page, charts too, and keeps it fresh
 - Short alerts when a thread needs you, finishes or fails, or a limit runs low; a daily spend budget. All optional
 - Speak answers to questions and tap to review approvals; quick replies from the menu
 - Start a new thread by voice with the defaults you set on your phone
-- Pin, settle, snooze or stop a thread from the glasses menu
+- Pin, settle, snooze or stop a thread from the glasses menu; list threads by project if you like
 
 Thread Lens connects only to T3 Code servers you run yourself (T3 Code is free and open source). Run the pairing command shown in Machines and enter the code. It prefers Tailscale and can switch to a separately paired T3 Connect address. It has no servers, accounts or analytics of its own.
 
@@ -59,9 +59,9 @@ An independent client; not affiliated with T3 Tools or Even Realities.
 
 **Connections** — Traffic to a paired T3 Connect address passes through the managed tunnel.
 
-## Release notes (0.3.8)
+## Release notes (0.3.9)
 
-Help now opens inside the phone app: the glasses gestures, the voice countdown, what the marks mean and how to fix common problems.
+Fixes: Allow, Deny and Run now always act on the item you highlighted, even if the list changes while the menu is open. Your threads stay in view when a machine is offline. Help is up to date with the new cards and project headings.
 
 ## Reviewer notes
 

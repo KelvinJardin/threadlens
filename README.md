@@ -6,9 +6,11 @@
 
 | Find the thread that needs you | Manage it from the glasses |
 | --- | --- |
-| ![Threads with running and waiting states](assets/screenshots/list.png) | ![Open thread menu with Unpin, Settle and Stop](assets/screenshots/menu.png) |
+| ![Threads with running and waiting states](assets/screenshots/list.png) | ![Thread list menu with Settle, Snooze and Unpin](assets/screenshots/menu.png) |
 | **Choose a project for a voice request** | **Read a table without scrolling sideways** |
 | ![New thread with a project picker](assets/screenshots/compose.png) | ![Build results formatted as labelled rows](assets/screenshots/table.png) |
+| **Swipe through what needs you and each machine** | **See what is left across your accounts** |
+| ![Dashboard card listing two threads that need you](assets/screenshots/dashboard.png) | ![Usage limits for Claude and Codex accounts](assets/screenshots/usage.png) |
 
 *Even Hub simulator captures using sample threads.*
 
@@ -16,43 +18,14 @@
 
 Run `npm run check` after `npm ci` to run the same lint, test, build and store checks as [GitHub Actions](https://github.com/astorrer/threadlens/actions/workflows/checks.yml). [Contributor workflow](CONTRIBUTING.md) · [Even Hub releases](docs/RELEASING.md) · [Security reporting](SECURITY.md)
 
-## What’s new in 0.3.8
+## What’s new in 0.3.9
 
-- **Help inside the app.** Gestures, the voice countdown, what the marks mean and common problems, without leaving Thread Lens.
+- **Safer approvals from the dashboard.** Allow and Deny stay with the thread you highlighted, even if another starts waiting or the request changes while the menu is open.
+- **Run now runs the task you picked,** even if the list reorders.
+- **Your threads stay in view when a machine is offline,** also when none are pinned.
+- **New screenshots and guides** for the cards, project headings and in-app Help.
 
-## New in 0.3.6
-
-- **Threads by project.** Turn on **Group by project** under Display on the phone to list threads under a heading for each project, on the glasses and the phone. What needs you and your pinned threads stay on top.
-
-## New in 0.3.5
-
-- **Swipe through your machines.** The dashboard is now cards: what needs you, all machines, then one per machine. Tap a machine to see only its threads.
-- **More room for threads.** The large clock is gone. Time and counts sit on the left, and small squares beside the card show your place.
-- **Limits per machine.** Machines signed in to different accounts of one provider stay separate, and a limit alert names the machine.
-- **Pin threads from the phone,** or from the Threads menu on the glasses without opening them.
-
-## New in 0.3.2
-
-- **A phone app that looks at home in the Even app.** Settings sit behind tiles on one home screen, with your threads below. Dark mode follows your phone.
-- **Shorter trips through the glasses menu.** Stop and your quick replies come first in a thread. Items that repeated a gesture are gone.
-- **Yellow marks what needs you** in the phone's thread list.
-- **Machines without hidden swipes.** Tap one to turn it off, test it or remove it.
-
-## New in 0.3.1
-
-- **Add T3 Connect without hunting for the address.** Once a machine is paired over Tailscale, Machines offers its T3 Connect address as a fallback.
-- **Clearer pairing.** Copy the command, and see what to check when a machine can’t be reached.
-- **All your threads on one page.** The glasses open on pinned threads, with the rest below. The separate Chats page is gone.
-- **Threads get real names.** T3 names threads you start by voice from what you said, instead of “Glasses” and the time.
-- **Tidier phone screens and a new icon.**
-
-## New in 0.3.0
-
-- **Manage your T3 queue.** Tap then hold to open the menu. Pin or unpin a thread, stop a run, settle a thread or snooze it until 8 a.m. tomorrow. Undo settle is available for six seconds.
-- **Catch a voice message before it sends.** Tap during the countdown to pause. Hold to discard, swipe to send, or wait a minute and it expires. Changing the open thread on the phone keeps the original destination.
-- **Read table rows as short bullets.** Column names stay beside their values. Fenced code stays separate.
-- **Pair with fewer permissions.** Read and operate are the defaults. Read-only access, usage diagnostics and provider controls are available in the pairing form.
-- **Prefer Tailscale.** Pair a second T3 Connect address to opt into automatic fallback and recovery. Each address keeps its own credentials.
+[Earlier releases](CHANGELOG.md)
 
 ## Setup
 
@@ -67,15 +40,15 @@ Run `npm run simulate` in another terminal and tap the first screen for the demo
 
 1. Start your T3 server. For Tailscale, put the computer and phone on the same tailnet and run `t3 pair --tailscale` on the running server.
 2. In **Machines**, paste the pairing link. If pairing by address instead, use the HTTPS address and a fresh code from the command shown in the app.
-3. Pin a thread in T3. On the glasses, swipe to it and tap to open. Hold to record, then release to start the countdown.
+3. On the glasses, swipe to it and tap to open. Hold to record, then release to start the countdown.
 
 **T3 Connect is experimental.** Thread Lens pairs directly with an HTTPS relay address. Account sign-in and automatic discovery are unavailable. [Connection setup and limitations](docs/REFERENCE.md#setup) · [Revoking sessions](docs/wiki/Connections-and-privacy.md#revoke-access)
 
 ## On your phone
 
-| Follow threads | Configure voice | Pair a machine |
+| Follow and pin threads | Pair a machine | Get help |
 | --- | --- | --- |
-| ![Threads](assets/screenshots/phone-threads.png) | ![Voice](assets/screenshots/phone-voice.png) | ![Machines](assets/screenshots/phone-machines.png) |
+| ![Threads](assets/screenshots/phone-threads.png) | ![Machines](assets/screenshots/phone-machines.png) | ![Help](assets/screenshots/phone-help.png) |
 
 New installs use **Auto** for new threads. Set your preference in **Voice → Permissions**. Saved choices and existing threads keep their settings. Server transcription can start during the countdown, before the message goes to the thread.
 

@@ -54,7 +54,7 @@ Pick the closest starting point for a new test:
 - **T3 connection:** [machine.test.ts](src/t3/machine.test.ts) runs the real client against a [pretend T3 server](test/t3Server.ts).
 - **Phone:** [tabs.test.tsx](src/phone/tabs.test.tsx) clicks through the settings.
 
-If you change a tested glasses screen on purpose, download `test-results` from the failed run, check the new frame and replace the matching reference image in the same PR.
+If you change a tested glasses screen on purpose, run `npm run screenshots` on x64 Linux with a display to retake every glasses image, and look at them before committing. Without one, download `test-results` from the failed run, check the new frame and replace the matching reference image in the same PR.
 
 ## Branches and reviews
 

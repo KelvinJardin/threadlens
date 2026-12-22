@@ -196,9 +196,17 @@ export class GlassesController {
   private choosing = false
   /** A machine opened from its card: the list shows only its threads. */
   private scope: string | null = null
-  /** Index into the usage page's choices (its limits). */
-  private pageCursor = 0
-  /** A limit whose reset credit is waiting for a second tap to confirm. */
+  /**
+   * The highlighted choice on a page (an account, a task, a thread that needs you). Lists reorder while you
+   * look at them or have the menu open, so once drawn it is held by key; moving it lets go of the key.
+   */
+  private cursorAt = 0
+  private heldKey: string | null = null
+  private get pageCursor() { return this.cursorAt }
+  private set pageCursor(at: number) { this.cursorAt = at; this.heldKey = null }
+  /** The request the highlighted thread was asking, and the one you just answered here. */
+  private heldRequest: string | null = null
+  private answered: string | null = null
   /** Something waiting for a second tap to confirm: a reset credit, an approval, a task run. */
   private armedState: { kind: 'reset' | 'allow' | 'task'; key: string; until: number } | null = null
   /** A first tap waiting for the second, until it expires (so a stray tap minutes later cannot confirm it). */
@@ -288,7 +296,7 @@ export class GlassesController {
     if (this.screen === 'compose') return
     if (this.screen === 'answer') return this.scheduleRender()
     const unreachable = state.machines.length > 0 && state.machines.every(m => m.link !== 'live' && m.error)
-    if (unreachable && !state.threads.length) {
+    if (unreachable && !state.threads.length && !state.others.length) {
       this.screen = 'status'
       return this.showMessage('Thread Lens', `Can't reach your machine.\n\n${state.machines[0]?.error ?? ''}\nRetrying...`)
     }
@@ -318,6 +326,8 @@ export class GlassesController {
   private unread = (thread: PinnedThread) => thread.updatedAt > (this.seen[keyOf(thread)] ?? '')
 
   private markSeen(thread: PinnedThread) {
+    // Called for every piece of a streaming reply; only a change is worth the phone's storage.
+    if (this.seen[keyOf(thread)] === thread.updatedAt) return
     this.seen[keyOf(thread)] = thread.updatedAt
     void this.store.set(SEEN_KEY, JSON.stringify(this.seen))
   }
@@ -539,8 +549,10 @@ export class GlassesController {
     return PAGES.find(p => p.value === page)?.label ?? page
   }
 
-  /** The header row every page shares: an alert or the page's own summary, then the page dots and the time. */
-  /** `status` (a notice or the voice-send state) takes the header on screens without a status row. */
+  /**
+   * The header row every page shares: an alert or the page's own summary, then the page dots and the time.
+   * `status` (a notice or the voice-send state) takes the header on screens without a status row.
+   */
   private headerBoxes(left: string, status?: string): { key: string; boxes: Box[]; images: ImageSlot[] } {
     const alert = this.activeAlert()
     const offline = this.fleet.state.machines.filter(m => m.link !== 'live')
@@ -679,8 +691,15 @@ export class GlassesController {
   /** The key of the highlighted choice, keeping the cursor inside the list. */
   private chosenKey(lines: PageLine[]): string | null {
     const keys = this.choices(lines)
-    this.pageCursor = Math.max(0, Math.min(this.pageCursor, keys.length - 1))
-    return keys[this.pageCursor] ?? null
+    return this.holdCursor(keys)
+  }
+
+  /** Puts the cursor on its held key, or if that is gone keeps its place in the list, and holds what is there. */
+  private holdCursor(keys: string[]): string | null {
+    const at = this.heldKey === null ? -1 : keys.indexOf(this.heldKey)
+    this.cursorAt = at >= 0 ? at : Math.max(0, Math.min(this.cursorAt, keys.length - 1))
+    this.heldKey = keys[this.cursorAt] ?? null
+    return this.heldKey
   }
 
   // --- dashboard ----------------------------------------------------------------------------
@@ -704,12 +723,24 @@ export class GlassesController {
   private askedThread(input = this.cardInput()) {
     this.cards(input)
     const waiting = asks(input.threads)
+    const keys = waiting.map(askKey)
+    if (this.choosing && this.heldKey !== null) {
+      // What you chose was answered somewhere else, or asks something new. Never slide onto another request:
+      // the menu may be open on the old one. After your own answer, moving on to the next is what you want.
+      const held = waiting.find(t => askKey(t) === this.heldKey)
+      const now = held && input.request(held)?.requestId
+      const changed = !held || (this.heldRequest !== null && now !== undefined && now !== this.heldRequest)
+      if (changed && this.answered !== this.heldKey) { this.choosing = false; this.pageCursor = 0 }
+      if (changed) { this.answered = null; this.heldRequest = null }
+    }
     if (this.card !== NEEDS || !(this.choosing || waiting.length === 1)) return null
-    this.pageCursor = Math.max(0, Math.min(this.pageCursor, waiting.length - 1))
-    const thread = waiting[this.pageCursor]
+    const before = this.heldKey
+    this.holdCursor(keys)
+    const thread = waiting[this.cursorAt]
     const request = input.request(thread)
+    this.heldRequest = request?.requestId ?? (this.heldKey === before ? this.heldRequest : null)
     const decisions = request?.kind === 'approval' && this.fleet.state.settings.dashboardActions ? approvalDecisions(request) : null
-    return { thread, key: askKey(thread), request, decisions, machine: this.machineOf(thread) }
+    return { thread, key: `${askKey(thread)}:${request?.requestId ?? ''}`, request, decisions, machine: this.machineOf(thread) }
   }
 
   private renderDashboard() {
@@ -757,8 +788,10 @@ export class GlassesController {
     const swipe = count > 1 ? ' · swipe: next card' : ''
     const alert = this.activeAlert()
     if (this.armed?.kind === 'allow' && this.armed.key === asked?.key) return { text: `tap again to allow · swipe: cancel${asked.decisions?.deny ? ' · menu: deny' : ''}`, brightness: BRIGHT }
-    if (alert) return { text: alert.text, brightness: BRIGHT }
+    // What came of your own tap goes before news.
+    if (alert && !this.notice) return { text: alert.text, brightness: BRIGHT }
     if (asked) return this.pageNotice(`${asked.decisions?.allow ? `tap twice: allow${this.choosing && asked.decisions.deny ? ' · menu: deny' : ''}` : 'tap: open'}${this.choosing ? ' · double tap: back' : swipe}`)
+    if (this.card === ALL && !this.pages.includes('pinned')) return this.pageNotice(count > 1 ? 'swipe: next card' : '')
     // The same words on every card, so a swipe does not repaint this row too.
     return this.pageNotice(`tap: open${swipe}`)
   }
@@ -778,7 +811,7 @@ export class GlassesController {
   private async tapDashboard() {
     const asked = this.askedThread()
     if (!asked) {
-      if (this.card === NEEDS) this.choosing = true
+      if (this.card === NEEDS) { this.choosing = true; this.pageCursor = 0 }
       else if (this.card === ALL) { if (this.pages.includes('pinned')) this.switchPage('pinned'); return }
       else { this.scope = this.card; this.cursorKey = 'new'; this.listTop = 0; this.loaded = PAGE_SIZE; this.unwatchAll() }
       return void this.renderList()
@@ -793,7 +826,8 @@ export class GlassesController {
   /** Allow or deny from the menu: an explicit choice, so no second tap. */
   private async decideDashboard(which: 'allow' | 'deny') {
     const asked = this.askedThread()
-    if (!asked || asked.request?.kind !== 'approval') return
+    // The menu can outlive the approval it was opened on.
+    if (!asked || asked.request?.kind !== 'approval' || !(this.choosing || this.armed?.key === asked.key)) return this.showNotice('That was already answered.', 3000)
     this.armed = null
     await this.answerApproval(asked.thread, asked.request, asked.machine, which)
   }
@@ -802,6 +836,7 @@ export class GlassesController {
     if (!machine) return
     const decision = approvalDecisions(request)[which]
     if (!decision) return
+    this.answered = askKey(thread)
     try {
       await machine.respond(thread.id, request.requestId, { decision })
       await this.showNotice(`${which === 'allow' ? '● allowed' : '■ denied'}: ${thread.title}`, 4000)
@@ -1375,8 +1410,6 @@ export class GlassesController {
     await this.refresh()
   }
 
-  // --- voice -------------------------------------------------------------------------------
-
   // --- alerts ------------------------------------------------------------------------------
 
   /** The alert in the header, while it is fresh. */
@@ -1561,6 +1594,8 @@ export class GlassesController {
       await this.showNotice(error, 6000)
     }
   }
+
+  // --- voice -------------------------------------------------------------------------------
 
   /** The glasses menu (tap, then long press) on screens that can record. */
   private voiceMenu(): Array<[number, string]> {
