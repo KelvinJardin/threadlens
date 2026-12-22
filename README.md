@@ -16,10 +16,11 @@
 
 Run `npm run check` after `npm ci` to run the same lint, test, build and store checks as [GitHub Actions](https://github.com/astorrer/threadlens/actions/workflows/checks.yml). [Contributor workflow](CONTRIBUTING.md) · [Even Hub releases](docs/RELEASING.md) · [Security reporting](SECURITY.md)
 
-## What’s new in 0.3.4
+## What’s new in 0.3.5
 
 - **Swipe through your machines.** The dashboard is now cards: what needs you, all machines, then one per machine. Tap a machine to see only its threads.
 - **More room for threads.** The large clock is gone. Time and counts sit on the left, and small squares beside the card show your place.
+- **Limits per machine.** Machines signed in to different accounts of one provider stay separate, and a limit alert names the machine.
 - **Pin threads from the phone,** or from the Threads menu on the glasses without opening them.
 
 ## New in 0.3.2

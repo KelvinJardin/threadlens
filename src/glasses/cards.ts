@@ -83,12 +83,13 @@ function allCard({ threads, machines, now }: CardInput): CardLine[] {
   return withFoot([{ left: 'All machines', tone: 'bright' }, ...rows], foot)
 }
 
-function machineCard({ threads, machines, now, step }: CardInput, machine: PageMachine, route: string): CardLine[] {
+function machineCard({ threads, now, step }: CardInput, machine: PageMachine, route: string): CardLine[] {
   if (!machine.online) return [{ left: machine.label, right: 'offline', tone: 'bright' }, { left: "Can't reach it right now." }, { left: 'It comes back by itself when it is up.', tone: 'dim' }]
   const mine = threads.filter(t => t.machineId === machine.id)
   const { host } = machine.insights
   const spent = todaySpend([machine])
-  const limits = machines.length === 1 ? limitsText(machines) : ''
+  // This machine's own accounts: another machine may use the same provider with a different one.
+  const limits = limitsText([machine])
   const next = nextRun([machine])
   const ram = host && !isMissing(host) ? host.usedMemoryBytes / host.totalMemoryBytes : 0
   const foot: CardLine[] = [

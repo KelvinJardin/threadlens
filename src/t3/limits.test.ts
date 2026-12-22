@@ -47,6 +47,41 @@ describe('reading T3 Code data', () => {
   })
 })
 
+describe('the same provider on several machines', () => {
+  const codex = (id: string, email: string | null, used: number, workspaceId: string | null = null) =>
+    account(id, [win('Weekly', used, 600)], { key: `${id}/provider/codex`, driver: 'codex', provider: 'Codex', name: 'Codex', email, source: null, machineId: id, workspaceId })
+  const labels = ['desk', 'laptop', 'server']
+
+  it('keeps different accounts apart, named by machine', () => {
+    const list = dedupeAccounts([[codex('a', 'me@x.com', 100)], [codex('b', 'work@x.com', 10)], [codex('c', null, 5)]], labels)
+    expect([...shortNames(list).values()]).toEqual(labels)
+  })
+  it('counts one account signed in on two machines once', () => {
+    const list = dedupeAccounts([[codex('a', 'me@x.com', 100)], [codex('b', 'Me@x.com', 100)]], labels)
+    expect(list).toHaveLength(1)
+    expect([...shortNames(list).values()]).toEqual(['desk +1'])
+  })
+  it('does not merge teammates in one workspace, or one person in two', () => {
+    expect(dedupeAccounts([[codex('a', 'a@x.com', 1, 'w')], [codex('b', 'b@x.com', 1, 'w')]], labels)).toHaveLength(2)
+    expect(dedupeAccounts([[codex('a', 'a@x.com', 1, 'w')], [codex('b', 'a@x.com', 1, 'v')]], labels)).toHaveLength(2)
+    expect(dedupeAccounts([[codex('a', null, 1, 'w')], [codex('b', null, 1, 'w')]], labels)).toHaveLength(1)
+  })
+  it("prefers a source's copy, whichever machine comes first", () => {
+    const proxied = account('me', [win('Weekly', 40)], { driver: 'codex', provider: 'Codex' })
+    for (const lists of [[[codex('a', 'me@x.com', 100)], [proxied]], [[proxied], [codex('a', 'me@x.com', 100)]]]) {
+      expect(dedupeAccounts(lists, labels)).toEqual([proxied])
+    }
+  })
+  it('falls back to emails when one machine has two accounts', () => {
+    const second = { ...codex('a', 'work@x.com', 10), key: 'a/provider/codex2' }
+    expect([...shortNames(dedupeAccounts([[codex('a', 'me@x.com', 1), second]], labels)).values()]).toEqual(['me', 'work'])
+  })
+  it('warns about the full one by machine, even while another has room', () => {
+    const list = dedupeAccounts([[codex('a', 'me@x.com', 100)], [codex('b', 'work@x.com', 10)]], labels)
+    expect(limitWarnings(list, 90, NOW).map(w => w.text)).toEqual(['Codex on desk weekly 100% used · next free in 10h 0m'])
+  })
+})
+
 describe('one account', () => {
   it('is free until a window is full, and free again when the last full window resets', () => {
     const free = account('a', [win('Session', 40, 60), win('Weekly', 90, 900)])

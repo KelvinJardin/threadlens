@@ -71,6 +71,16 @@ describe('cards', () => {
     expect(read('desk', { threads: [] })[1]).toBe('Nothing running.')
     expect(read('studio')[0]).toBe('Studio | offline')
   })
+  it("shows each machine its own account's limit", () => {
+    const codex = (id: string, usedPercent: number): Insights => ({ ...insights, limits: [{
+      key: `${id}/provider/codex`, driver: 'codex', provider: 'Codex', name: 'Codex', email: `${id}@x.com`, plan: null, source: null, machineId: id,
+      workspaceId: null, windows: [{ id: 'w', kind: 'weekly', label: 'Weekly', usedPercent }], credits: 0, reset: null, unavailable: null,
+    }] })
+    const machines = [machine('mac', 'MacBook Pro', { insights: codex('mac', 100) }), machine('desk', 'desk', { insights: codex('desk', 35) })]
+    expect(read('mac', { machines })).toContain('Codex 0% left')
+    expect(read('desk', { machines })).toContain('Codex 65% left')
+    expect(read(ALL, { machines })).toContain('Codex 1/2 free · 33% left')
+  })
   it('counts what does not fit, and always fits the card', () => {
     const busy = Array.from({ length: 9 }, (_, i) => thread({ id: `${i}`, title: 'A very long thread title that goes on '.repeat(3), status: 'running' }))
     expect(read('mac', { threads: busy })).toContain('5 more')

@@ -60,7 +60,7 @@ export interface PageMachine {
 
 /** Every account across machines, each once. */
 export function usageAccounts(machines: PageMachine[]): LimitAccount[] {
-  return dedupeAccounts(machines.map(m => (m.insights.limits && !isMissing(m.insights.limits) ? m.insights.limits : [])))
+  return dedupeAccounts(machines.map(m => (m.insights.limits && !isMissing(m.insights.limits) ? m.insights.limits : [])), machines.length > 1 ? machines.map(m => m.label) : [])
 }
 
 /** The key of a choosable provider line on the overview. */
@@ -70,11 +70,13 @@ export const accountKey = (key: string) => `acct:${key}`
 
 function overviewLines(accounts: LimitAccount[], now: number): PageLine[] {
   const lines: PageLine[] = []
+  const names = shortNames(accounts)
   for (const f of families(accounts).filter(f => f.counted > 0)) {
+    const only = f.accounts.find(a => a.windows.length)!
     const credits = f.credits ? `   ○ ${plural(f.credits, 'reset credit')}` : ''
     const head = f.counted > 1
       ? `${padTo(f.provider, 80)}${f.free} of ${f.counted} free${f.free === 0 && f.nextFree ? `   next free ${spanText(f.nextFree.at - now)} (${f.nextFree.name})` : f.nextReset ? `   next reset ${spanText(f.nextReset.at - now)} (${f.nextReset.name})` : ''}${credits}`
-      : `${padTo(f.provider, 80)}${f.accounts[0].plan ?? f.accounts[0].name}${credits}`
+      : `${padTo(f.provider, 80)}${only.machines ? names.get(only.key) : only.plan ?? only.name}${credits}`
     lines.push({ text: head, select: familyKey(f.driver) })
     for (const w of f.windows) {
       const left = Math.round(100 - w.usedPercent)
