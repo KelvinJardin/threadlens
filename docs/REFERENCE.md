@@ -4,15 +4,15 @@
 
 ## On the glasses
 
-The glasses have pages. Tap, then hold, to open the menu and switch; double tap goes back to the page they open on. Dots at the top right show which page you are on. Choose which pages to show, and which one to open on, on the phone.
+The glasses have pages. Tap, then hold, to open the menu and switch; double tap goes back to the page they open on. Small squares at the top show which page you are on. Choose which pages to show, and which one to open on, on the phone.
 
 - **Threads**: the page the glasses open on. Your pinned threads, then every other open thread, newest first (see List below).
 - **Dashboard**: a stack of cards, one at a time; swipe to move through them. **Needs you** comes first while something is waiting, then **All machines** (with more than one), then a card per machine: its threads, CPU and memory, its own accounts' limits, today's spend and next scheduled run. Tap a machine to see only its threads and start new ones there. The time, how many need you, how many are running, and today's spend stay on the left.
 - **Usage**: every provider's limits, pooled across all its accounts. With a usage-limit source (a proxy holding several Claude and Codex subscriptions) it shows, per provider, how many accounts are free, which account frees up first, and what is left in each window (session, weekly, per model) as a meter. Tap a provider to list its accounts with each window's use and time to reset: free ones first, then blocked ones by when they come back. Tap an account that has a reset credit, then tap again, to spend it. Below that: spend and tokens for today and the last 7 days, and the most expensive models. An account reported by several machines is counted once. Machines signed in to the same provider with different accounts stay separate, named by machine, and each machine's dashboard card shows its own limits. A limit alert says which machine it is about.
 - **Scheduled tasks**: your T3 scheduled tasks and when each runs next; tap twice to run one now; pause or resume it from the menu.
 - **Your own pages**: a page is a thread whose latest reply is the page. Say what you want ("my open PRs and CI") with **New page by voice** in the menu, or on the phone, and a thread builds it and keeps it current: on a timer, when something happens (a webhook it sets up), or only when you ask (**Update this page** in the menu). Hold to talk on the page to change it. If the reply includes a small inline `<svg>` (light strokes on a transparent background), the glasses draw it as a picture beside the text.
-- **Alerts**: a short message replaces the top row for a few seconds when a thread needs you, finishes or fails, when a page of yours is rewritten, or when a usage pool passes the percentage you set. While it shows, the menu (tap, then hold) has an item to open the thread (or the Usage page). A header note appears once today's spend reaches your daily budget. All of it is optional.
-- **Answer from the dashboard**: the **Needs you** card says what each thread is waiting on. If there are several, tap, then swipe to one. Tap an approval twice to allow it, or pick Allow or Deny in the menu. A question opens its thread.
+- **Alerts**: a short message replaces the top row (on the dashboard, the bottom row) for a few seconds when a thread needs you, finishes or fails, when a page of yours is rewritten, or when a usage limit passes the percentage you set. Accounts behind a proxy are judged together; an account signed in on a machine by itself. While it shows, the menu (tap, then hold) has an item to open the thread (or the Usage page). A header note appears once today's spend reaches your daily budget. All of it is optional.
+- **Answer from the dashboard**: the **Needs you** card says what each thread is waiting on. If there are several, tap, then swipe to one. Tap an approval twice to allow it. Allow and Deny are in the menu after you choose a thread, or after the first tap when only one is waiting. If the request is answered somewhere else first, nothing is sent. A question opens its thread.
 - **Thread actions** — Highlight a thread to settle it or snooze until 8 a.m. tomorrow. Pin or unpin it there too, or from the open thread, where you can also settle it or stop a running turn. The menu offers Undo settle for six seconds. Changes apply to T3 on all devices.
 - **Quick replies**: in a thread, tap then hold opens the menu with canned replies ("Continue", "Ship it", …) that you set on the phone; one pick sends it.
 
@@ -37,11 +37,11 @@ The app's page in the Even Realities app holds everything the glasses don't. Its
 
 | Pages | Display | Alerts | Voice | Machines |
 |---|---|---|---|---|
-| Turn pages on or off, pick the page to open on, make pages from a description, set how each updates | Density, scroll by lines or whole screens, the clock, what the list shows beside each title, and whether threads are grouped by project, whether per-model limits (like Fable) show on Usage | What to be alerted about, the limit warning level, the daily budget | Time to cancel a voice message, quick replies, voice instructions, defaults for new threads | Paired machines, connection test, pairing; tap a machine to turn it off (its threads, stats and alerts are hidden, it stays paired) or remove it |
+| Turn pages on or off, pick the page to open on, make pages from a description, set how each updates | Density, scroll by lines or whole screens, the clock, what the list shows beside each title, whether threads are grouped by project, and whether per-model limits (like Fable) show on Usage | What to be alerted about, the limit warning level, the daily budget | Time to cancel a voice message, quick replies, voice instructions, defaults for new threads | Paired machines, connection test, pairing; tap a machine to turn it off (its threads, stats and alerts are hidden, it stays paired) or remove it |
 
-| Pages | Alerts | Voice |
-|---|---|---|
-| ![Pages](../assets/screenshots/phone-pages.png) | ![Alerts](../assets/screenshots/phone-alerts.png) | ![Voice](../assets/screenshots/phone-voice.png) |
+| Pages | Display | Alerts | Voice |
+|---|---|---|---|
+| ![Pages](../assets/screenshots/phone-pages.png) | ![Display](../assets/screenshots/phone-display.png) | ![Alerts](../assets/screenshots/phone-alerts.png) | ![Voice](../assets/screenshots/phone-voice.png) |
 
 **Try it without a server:** tap on the glasses' first screen, or "Try the demo" on the phone.
 

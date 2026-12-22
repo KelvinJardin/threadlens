@@ -19,4 +19,11 @@ Inspect the diff before approving a first-time contributor workflow. Pay particu
 - Test demo navigation, read-only pairing, cancelling a voice message, switching threads, reconnecting and unpairing. Report which checks used G2 hardware.
 - Follow the [Even Hub release procedure](RELEASING.md). Keep published versions traceable to one commit and package checksum.
 
-The repository uses a standard hosted Linux runner. Build artifacts from main expire after seven days. Keep release records separately. The wiki has its own Git history. When changing a guide in `docs/wiki`, update the corresponding wiki page and use wiki URLs for its internal links.
+The repository uses a standard hosted Linux runner. Build artifacts from main expire after seven days. Keep release records separately. The wiki has its own Git history. When changing a guide in `docs/wiki`, copy it to the wiki repository after merging, with internal links as wiki URLs:
+
+```sh
+git clone https://github.com/astorrer/threadlens.wiki.git ../threadlens.wiki
+for f in docs/wiki/*.md; do
+  sed -E 's#\]\(([A-Z][A-Za-z-]*)\.md(\#[a-z-]*)?\)#](https://github.com/astorrer/threadlens/wiki/\1\2)#g' "$f" > "../threadlens.wiki/$(basename "$f")"
+done
+```

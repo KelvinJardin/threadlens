@@ -57,6 +57,11 @@ async function glasses({ demo = true, settings = {} as Partial<NewThreadSettings
       if (!item) throw new Error(`No "${name}" in the menu: ${g.menu().join(', ')}`)
       await send({ menuItemClickEvent: { itemID: item.itemID } })
     },
+    /** The menu item as it is now, to pick later: the menu stays open while things change underneath. */
+    menuItem(name: string) {
+      const itemID = menu.find(i => i.itemName === name)!.itemID
+      return () => send({ menuItemClickEvent: { itemID } })
+    },
     tap: () => send({ textEvent: {} }),
     doubleTap: () => send({ sysEvent: { eventType: T.DOUBLE_CLICK_EVENT } }),
     down: () => send({ textEvent: { eventType: T.SCROLL_BOTTOM_EVENT } }),
@@ -257,6 +262,64 @@ describe('dashboard', () => {
     expect(respond).not.toHaveBeenCalled()
   })
 
+  /** Changes a demo thread behind the glasses' back, as another device would. */
+  const elsewhere = async (g: Awaited<ReturnType<typeof glasses>>, id: string, change: { shell?: object; requests?: object[] }) => {
+    const demo = g.demo() as unknown as { threads: Map<string, { shell: object; requests?: object[] }>; publish(): void; emit(id: string): void }
+    const t = demo.threads.get(id)!
+    t.shell = { ...t.shell, ...change.shell }
+    if (change.requests) t.requests = change.requests
+    demo.publish()
+    demo.emit(id)
+    await g.demo().poll()
+    await g.wait(3000)
+  }
+
+  it('keeps the approval you chose when another thread starts waiting above it', async () => {
+    const { g, respond } = await choosing()
+    await elsewhere(g, 'd1', { shell: { status: 'waiting', activityRunStatus: 'waiting', pendingRuntimeRequest: { kind: 'user_input' } } })
+    expect(g.text('head')).toContain('3 waiting')
+    expect(g.text('selected')).toContain('Migrate billing')
+    await g.pick('Allow')
+    expect(respond).toHaveBeenCalledExactlyOnceWith('d2', 'r-d2', { decision: 'accept' })
+  })
+
+  it('allows nothing when the approval was answered elsewhere while its menu was open', async () => {
+    const { g, respond } = await choosing()
+    const allow = g.menuItem('Allow')
+    await elsewhere(g, 'd2', { shell: { status: 'completed', pendingRuntimeRequest: null }, requests: [] })
+    await elsewhere(g, 'd7', { requests: [{ kind: 'approval', requestId: 'other', itemId: 'i', what: 'Delete the branch?', detail: '', options: [{ decision: 'accept', label: 'Allow' }, { decision: 'decline', label: 'Deny' }] }] })
+    await allow()
+    expect(respond).not.toHaveBeenCalled()
+    expect(g.text('status')).toContain('already answered')
+  })
+
+  it('does not take a first tap on one approval as consent to the next', async () => {
+    const { g, respond } = await choosing()
+    await g.tap()
+    const demo = g.demo() as unknown as { threads: Map<string, { requests: Array<{ requestId: string }> }> }
+    const [request] = demo.threads.get('d2')!.requests
+    await elsewhere(g, 'd2', { requests: [{ ...request, requestId: 'r2', detail: 'rm -rf build' }] })
+    await g.tap()
+    expect(respond).not.toHaveBeenCalled()
+  })
+
+  it('does not offer to open the overview when there is no Threads page', async () => {
+    const g = await glasses({ settings: { pages: ['dashboard'], startPage: 'dashboard' } })
+    g.fleet.state = { ...g.fleet.state, machines: [...g.fleet.state.machines, { ...g.fleet.state.machines[0], id: 'desk', label: 'desk' }] }
+    await g.down()
+    expect(g.text('body')).toContain('All machines')
+    expect(g.text('status')).toBe('swipe: next card')
+  })
+
+  it('moves on to the next thread after your own answer', async () => {
+    const { g, respond } = await choosing()
+    await elsewhere(g, 'd1', { shell: { status: 'waiting', activityRunStatus: 'waiting', pendingRuntimeRequest: { kind: 'user_input' } } })
+    await g.pick('Allow')
+    await g.wait(1000)
+    expect(respond).toHaveBeenCalledOnce()
+    expect(g.text('selected')).toContain('Pick a charting')
+  })
+
   it('denies from the menu, and opens a question to answer it', async () => {
     const { g, respond } = await choosing()
     await g.pick('Deny')
@@ -352,6 +415,21 @@ describe('dashboard', () => {
 })
 
 describe('usage and tasks', () => {
+  it('runs the task you highlighted, even if the list is reordered meanwhile', async () => {
+    const g = await glasses()
+    await g.pick('Scheduled tasks')
+    const run = vi.spyOn(g.demo(), 'runTask')
+    const title = g.text('selected').split(/\s{2,}/)[0]
+    const insights = g.demo().insights as { scheduled: Array<{ id: string; title: string }> }
+    const task = insights.scheduled.find(t => title.includes(t.title))!
+    const reordered = { ...insights, scheduled: [{ ...task, id: 'new', title: 'Something sooner' }, ...insights.scheduled] }
+    Object.defineProperty(g.demo(), 'insights', { get: () => reordered, set: () => {} })
+    await g.wait(1000)
+    expect(g.text('body')).toContain('Something sooner')
+    await g.pick('Run now')
+    expect(run).toHaveBeenCalledExactlyOnceWith(task.id)
+  })
+
   it('spends a reset credit only after a second tap', async () => {
     const g = await glasses()
     const reset = vi.spyOn(g.demo(), 'resetLimit')

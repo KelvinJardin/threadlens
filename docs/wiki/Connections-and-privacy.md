@@ -8,10 +8,10 @@ Pair just the Tailscale address to stay on your tailnet. To opt into fallback, p
 
 ## Troubleshoot
 
-- In **Machines**, tap **Test** to check the host, session, socket and send permissions.
+- In **Machines**, tap the machine, then **Test connection** to check the host, session, socket and send permissions.
 - If reading works but sending fails, confirm that the session has operate access and the connection permits secure WebSockets.
 - If the same machine appears twice, verify that both addresses point to the same T3 environment.
-- Swipe right to disconnect temporarily. Swipe left to remove both local pairings.
+- To disconnect for a while, tap the machine and turn off **Use this machine**. Its threads and stats are hidden and it stays paired. **Remove** deletes both local pairings.
 
 ## Revoke access
 
