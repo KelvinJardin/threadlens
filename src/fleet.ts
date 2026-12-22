@@ -96,7 +96,7 @@ export class Fleet {
 
   async init() {
     const settings = await loadSettings(this.store)
-    let records: MachineRecord[] = []
+    let records: MachineRecord[]
     try { records = JSON.parse((await this.store.get(MACHINES_KEY)) ?? '[]') } catch { records = [] }
     for (const record of records) {
       if (record.alternate && sessionExpired(record.alternate)) delete record.alternate

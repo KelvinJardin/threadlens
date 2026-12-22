@@ -17,7 +17,7 @@ function WidgetKey({ fleet }: { fleet: Fleet }) {
     if (key === null || key.trim() === saved) return
     const timer = setTimeout(() => void fleet.setWidgetKey(key).then(() => setSaved(key.trim())), 600)
     return () => clearTimeout(timer)
-  }, [key])
+  }, [fleet, key, saved])
   return (
     <Section
       label="Dashboard widget"

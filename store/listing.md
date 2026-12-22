@@ -2,6 +2,8 @@
 
 **Name** (matches `app.json` and the portal exactly): Thread Lens
 
+**Tagline:** T3 Code threads and voice replies on G2
+
 **Category:** Productivity
 
 **Tags (max 5):** coding, agents, developer, voice, T3 Code
@@ -24,7 +26,7 @@
 13. `13-table.png` — a reply with a table
 14. `14-new-thread.png` — choose a project for a new thread
 
-**Icon (24×24, monochrome):** `assets/icon.png`
+**Icon (24×24, monochrome):** `store/icon.png`
 
 ## About (≤ 2000 characters)
 

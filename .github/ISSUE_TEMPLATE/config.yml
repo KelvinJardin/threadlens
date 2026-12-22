@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security concern privately
+    url: https://github.com/astorrer/threadlens/security/advisories/new
+    about: Keep sensitive details out of public issues.
+  - name: Coordinate a patch or hardware test
+    url: https://github.com/astorrer/threadlens/issues/1
+    about: Share what you are working on with the other G2 developers.

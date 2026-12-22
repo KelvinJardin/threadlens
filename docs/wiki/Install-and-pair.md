@@ -2,7 +2,7 @@
 
 ## Try a demo
 
-With Node 22.12 or later, clone the project and start the development build.
+With Node 22 (22.13 or later) or Node 24+, clone the project and start the development build.
 
 ```sh
 git clone https://github.com/astorrer/threadlens.git

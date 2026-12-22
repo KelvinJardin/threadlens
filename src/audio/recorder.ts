@@ -52,7 +52,7 @@ export class Recorder {
       this.bytes = 0
       this.bankedMs = 0
     }
-    let opened = false
+    let opened: boolean
     try {
       opened = await this.bridge.audioControl(true, source)
     } catch {

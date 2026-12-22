@@ -13,13 +13,13 @@ import { Row, Section, ToggleRow } from '../ui'
 /** The canned replies offered in the thread menu on the glasses. Saved a moment after you stop typing. */
 function QuickReplies({ fleet, saved }: { fleet: Fleet; saved: string[] }) {
   const [items, setItems] = useState(saved)
-  useEffect(() => setItems(saved), [saved.join('\u0000')])
+  useEffect(() => setItems(saved), [saved])
   useEffect(() => {
     const cleaned = items.map(i => i.trim()).filter(Boolean)
     if (cleaned.join('\u0000') === saved.join('\u0000')) return
     const timer = setTimeout(() => void fleet.updateSettings({ quickReplies: cleaned }), 600)
     return () => clearTimeout(timer)
-  }, [items])
+  }, [fleet, items, saved])
   const change = (at: number, text: string) => setItems(list => list.map((x, i) => (i === at ? text : x)))
   return (
     <Section
@@ -53,7 +53,7 @@ export function VoiceTab({ fleet, state }: { fleet: Fleet; state: FleetState }) 
     if (voice === s.voicePrompt) return
     const timer = setTimeout(() => void fleet.updateSettings({ voicePrompt: voice }), 500)
     return () => clearTimeout(timer)
-  }, [voice])
+  }, [fleet, voice, s.voicePrompt])
 
   const [note, setNote] = useState(s.voiceNote)
   useEffect(() => setNote(s.voiceNote), [s.voiceNote])
@@ -61,7 +61,7 @@ export function VoiceTab({ fleet, state }: { fleet: Fleet; state: FleetState }) 
     if (note === s.voiceNote) return
     const timer = setTimeout(() => void fleet.updateSettings({ voiceNote: note }), 500)
     return () => clearTimeout(timer)
-  }, [note])
+  }, [fleet, note, s.voiceNote])
   const fit = REPLY_FIT[s.density]
 
   const [config, setConfig] = useState<ServerConfig | null>(null)
@@ -73,12 +73,12 @@ export function VoiceTab({ fleet, state }: { fleet: Fleet; state: FleetState }) 
     let live = true
     machine.config().then(c => live && setConfig(c), e => live && setConfigError(e instanceof Error ? e.message : String(e)))
     return () => { live = false }
-  }, [machine?.id])
+  }, [machine])
 
-  const projectOptions = useMemo(() => [
+  const projectOptions = [
     { value: SCRATCH, label: 'No project' },
     ...(machine?.projects() ?? []).map(p => ({ value: p.id, label: p.title })),
-  ], [machine, state])
+  ]
   const modelOptions = useMemo(() => [
     { value: '', label: config?.defaultModel ? `Default (${config.defaultModel.model})` : 'Server default' },
     ...(config?.models ?? []).map(m => ({ value: `${m.instanceId}\u0000${m.slug}`, label: `${m.name} · ${m.provider}` })),

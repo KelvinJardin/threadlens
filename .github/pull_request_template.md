@@ -4,7 +4,7 @@
 
 ## How I tested it
 
-<!-- Include the commands you ran, any skipped checks, and simulator or hardware results. For UI changes, use demo data for screenshots. -->
+<!-- Run npm run check for code changes. Include the commands you ran, any skipped checks, and simulator or hardware results. For UI changes, use demo data for screenshots. -->
 
 ## What reviewers should know
 

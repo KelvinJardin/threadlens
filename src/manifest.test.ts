@@ -37,6 +37,12 @@ describe('app.json (store rules)', () => {
 })
 
 describe('public network whitelist', () => {
+  it('limits public builds to the two supported HTTPS and secure WebSocket routes', () => {
+    expect([...network.whitelist].sort()).toEqual([
+      'https://*.t3coderelay.com', 'https://*.ts.net', 'wss://*.t3coderelay.com', 'wss://*.ts.net',
+    ])
+  })
+
   it('is only secure origins', () => {
     for (const origin of network.whitelist) expect(origin).toMatch(/^(https|wss):\/\//)
   })

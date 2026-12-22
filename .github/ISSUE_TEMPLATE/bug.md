@@ -1,4 +1,5 @@
 ---
+labels: ["bug", "needs triage"]
 name: Bug report
 about: Report a reproducible problem in Thread Lens
 ---

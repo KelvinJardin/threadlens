@@ -12,6 +12,10 @@
 
 *Even Hub simulator captures using sample threads.*
 
+## Development and releases
+
+Run `npm run check` after `npm ci` to run the same lint, test, build and store checks as [GitHub Actions](https://github.com/astorrer/threadlens/actions/workflows/checks.yml). [Contributor workflow](CONTRIBUTING.md) · [Even Hub releases](docs/RELEASING.md) · [Security reporting](SECURITY.md)
+
 ## What’s new in 0.3.0
 
 - **Manage your T3 queue.** Tap then hold to open the menu. Pin or unpin a thread, stop a run, settle a thread or snooze it until 8 a.m. tomorrow. Undo settle is available for six seconds.
@@ -22,7 +26,7 @@
 
 ## Setup
 
-Try the app with sample data before pairing. With Node 22.12 or later, run these commands in the checkout.
+Try the app with sample data before pairing. With Node 22 (22.13 or later) or Node 24+, run these commands in the checkout.
 
 ```sh
 npm ci

@@ -6,7 +6,7 @@ Thread Lens is a T3 Code client for Even Realities G2. We welcome changes that m
 
 ## Start with the demo
 
-Use Node.js 22.12 or later and npm. Fork the repository on GitHub, then replace YOUR-USERNAME with your handle.
+Use npm with Node 22 (22.13 or later) or Node 24+. Fork the repository on GitHub, then replace YOUR-USERNAME with your handle.
 
 ```sh
 git clone https://github.com/YOUR-USERNAME/threadlens.git
@@ -33,13 +33,20 @@ Open [the demo](http://localhost:5173/#demo) in a browser for the phone interfac
 Keep a pull request focused on one behavior. Add a regression test for a fix when practical. Run the same checks as GitHub before submitting.
 
 ```sh
-npm test
-npm run pack
+npm run check
 ```
 
-The package command type-checks the app, builds it, scans the network whitelist and produces `thread-lens.ehpk`. Keep personal builds, package IDs, server addresses, codes and credentials out of commits. Use demo data for screenshots.
+For a fast pass, `npm run lint` runs ESLint on TypeScript, React hooks and Node scripts. The full check also runs tests, type-checks, builds the app, checks its network whitelist and prepares the Even Hub files in `build/release/`. Keep personal builds, package IDs, server addresses, codes and credentials out of commits. Use demo data for screenshots.
 
 Push the branch to your fork and [open a pull request against main](https://github.com/astorrer/threadlens/compare). Describe what changed, how you tested it and what remains unverified. Documentation fixes are welcome too.
+
+## Branches and reviews
+
+Start a short-lived branch from current `main`. Use a descriptive name such as `fix/voice-countdown` or `feat/thread-reader`. Open one PR per change. Keep it current with `main`, resolve review threads and pass `test-and-pack`. First-time contributors may need a maintainer to approve the workflow run.
+
+Maintainers review changes before merging. GitHub does not require a second reviewer while the project has one maintainer. Prefer squash for a single change and a merge commit when preserving individual authors. Tag the exact tested commit after the version ships. See [Maintaining Thread Lens](docs/MAINTAINING.md).
+
+Use [private reporting](SECURITY.md) for security concerns.
 
 ## Share work from a fork
 

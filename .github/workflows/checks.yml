@@ -1,9 +1,14 @@
 name: Thread Lens checks
 
 on:
+  workflow_dispatch:
   pull_request:
   push:
     branches: [main]
+
+concurrency:
+  group: checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -21,6 +26,13 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm test
-      - name: Type-check, build, verify network permissions and package
-        run: npm run pack
+      - name: Lint, test, build and validate the Even Hub candidate
+        run: npm run check
+      - name: Save the public build for maintainer testing
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: thread-lens-${{ github.sha }}
+          path: build/release/
+          if-no-files-found: error
+          retention-days: 7
