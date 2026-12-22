@@ -3,7 +3,7 @@ import { Button } from 'even-toolkit/web/button'
 import { ListItem } from 'even-toolkit/web/list-item'
 import { StatusDot } from 'even-toolkit/web/status-dot'
 import { CANDIDATE_ORIGINS } from '../../config'
-import type { Fleet, FleetState, FoundMachine } from '../../fleet'
+import type { ConnectOffer, Fleet, FleetState, FoundMachine } from '../../fleet'
 import type { DiagStep } from '../../t3/diagnose'
 import { DEMO_ID } from '../../t3/demo'
 import { Diagnostics, PairForm, Section, SwipeRow } from '../ui'
@@ -20,6 +20,15 @@ export function MachinesTab({ fleet, state }: { fleet: Fleet; state: FleetState 
     return () => { live = false; clearInterval(timer) }
   }, [fleet, state.machines.length])
 
+  const [offers, setOffers] = useState<ConnectOffer[]>([])
+  const [offerOpen, setOfferOpen] = useState('')
+  const routes = state.machines.map(m => [m.id, m.link, m.host, m.automatic].join()).join(';')
+  useEffect(() => {
+    let live = true
+    void fleet.connectOffers().then(o => live && setOffers(o))
+    return () => { live = false }
+  }, [fleet, routes])
+
   const [diag, setDiag] = useState<Record<string, DiagStep[] | 'running'>>({})
   const test = (id: string) => {
     setDiag(d => ({ ...d, [id]: 'running' }))
@@ -31,7 +40,9 @@ export function MachinesTab({ fleet, state }: { fleet: Fleet; state: FleetState 
     <>
       <Section
         label="Machines"
-        note={<>Pair a Tailscale address for private access. To enable automatic fallback, also pair the T3 Connect address with a separate code. Thread Lens returns to Tailscale when available.{state.machines.length + state.offMachines.length > 0 && ' Swipe a machine right to turn it off (its threads are hidden until you turn it on again), or left to remove it.'}</>}
+        note={state.machines.length + state.offMachines.length > 0
+          ? 'Swipe a machine right to turn it off, or left to remove it. With both addresses paired, Tailscale is used first and T3 Connect when it is out of reach.'
+          : 'Use the machine’s Tailscale address (ends in .ts.net) for private access, or its T3 Connect address (ends in .t3coderelay.com).'}
       >
         {[...state.machines, ...state.offMachines].map(m => (
           <div key={m.id}>
@@ -50,6 +61,9 @@ export function MachinesTab({ fleet, state }: { fleet: Fleet; state: FleetState 
           </div>
         ))}
         {found.map(f => <PairForm key={f.origin} fleet={fleet} origin={f.origin} label={`${f.label} found nearby`} />)}
+        {offers.map(o => offerOpen === o.id
+          ? <PairForm key={o.id} fleet={fleet} origin={o.origin} label={`T3 Connect for ${o.label}`} initial={o.permissions} />
+          : <ListItem key={o.id} title={`Add T3 Connect for ${o.label}`} subtitle="Keeps working when Tailscale is off" onPress={() => setOfferOpen(o.id)} />)}
         {(addOpen || (!state.machines.length && !found.length))
           ? <PairForm fleet={fleet} />
           : <ListItem title="Add a machine or another address" onPress={() => setAddOpen(true)} />}

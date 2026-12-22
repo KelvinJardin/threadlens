@@ -6,7 +6,7 @@ Thread Lens is a client for [T3 Code](https://github.com/pingdotgg/t3code) serve
 
 ## What the app connects to
 
-Only the T3 Code servers you pair it with, at the addresses you enter or approve. If you pair a T3 Connect address, traffic can pass through the managed tunnel. When both addresses are paired, the app checks reachability and switches automatically. From those servers it reads your threads and, for the Dashboard and Usage pages, the machine's CPU and memory, usage limits for each account a server reports (including accounts behind a usage-limit proxy, shown by email), scheduled tasks and token spend. It can also, when you ask on the glasses, run or pause a scheduled task, allow or deny an approval, or spend a reset credit. It shows them on your glasses and phone and stores none of them.
+Only the T3 Code servers you pair it with, at the addresses you enter or approve. If you pair a T3 Connect address, traffic can pass through the managed tunnel. When both addresses are paired, the app checks reachability and switches automatically. From those servers it reads your threads and, for the Dashboard and Usage pages, the machine's CPU and memory, usage limits for each account a server reports (including accounts behind a usage-limit proxy, shown by email), scheduled tasks and token spend. If the pairing allows it, the phone also asks a machine for its own T3 Connect address so it can offer it. It can also, when you ask on the glasses, run or pause a scheduled task, allow or deny an approval, or spend a reset credit. It shows them on your glasses and phone and stores none of them.
 
 ## Permissions
 

@@ -140,7 +140,13 @@ describe('Display', () => {
     await saved(() => expect(fleet.state.settings).toMatchObject({ density: 'compact', scrollBy: 'page', clock: '24h', perModelLimits: false }))
   })
 
+  it('shows the widget key only in builds that contain the widget', async () => {
+    await openTab('Display')
+    expect(screen.queryByLabelText('Widget key')).toBeNull()
+  })
+
   it('saves the widget key', async () => {
+    vi.stubEnv('VITE_WIDGET_ENDPOINT', 'https://bridge.test/widget')
     await openTab('Display')
     fireEvent.change(screen.getByLabelText('Widget key'), { target: { value: ' secret ' } })
     await waitFor(async () => expect(await fleet.widgetKey()).toBe('secret'), { timeout: 2_000 })
@@ -186,7 +192,51 @@ describe('Machines', () => {
     expect(fleet.state.machines).toEqual([])
     pair('good-code')
     await saved(() => expect(fleet.state.machines.map(m => m.label)).toEqual(['Box']))
-    expect(exchange).toHaveBeenLastCalledWith('good-code', 'orchestration:read orchestration:operate')
+    expect(exchange).toHaveBeenLastCalledWith('good-code', 'orchestration:read orchestration:operate relay:read')
+  })
+
+  it('says what to check when the address cannot be reached', async () => {
+    const { server } = await unpaired()
+    server.fetch.mockRejectedValue(new TypeError('Failed to fetch'))
+    pair('good-code')
+    await screen.findByText(/Can't reach box\.example\.ts\.net\. Check that Tailscale is on/)
+    server.fetch.mockImplementation(async () => new Response('', { status: 530 }))
+    fireEvent.change(screen.getByLabelText('Server address or pairing link'), { target: { value: 'prod-1.t3coderelay.com' } })
+    fireEvent.click(screen.getByText('Connect'))
+    await screen.findByText(/T3 Connect on/)
+  })
+
+  it('copies the pairing command, and stays quiet when the web view refuses', async () => {
+    await unpaired()
+    const writeText = vi.fn().mockRejectedValueOnce(new Error('denied')).mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { clipboard: { writeText } }))
+    fireEvent.click(screen.getByText('Copy'))
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('t3 auth pairing create --scope orchestration:read --scope orchestration:operate --scope relay:read'))
+    expect(screen.queryByText('Copied')).toBeNull()
+    fireEvent.click(screen.getByText('Copy'))
+    await screen.findByText('Copied')
+  })
+
+  it('offers the T3 Connect address the machine reports, and joins it to the same machine', async () => {
+    const { server, exchange } = await unpaired()
+    const answer = server.fetch.getMockImplementation()!
+    server.fetch.mockImplementation(async (input, init) => {
+      if (input.endsWith('/api/connect/link-state')) return Response.json({ linked: true, linkRevoked: false, managedTunnelActive: true, tunnelHostname: 'prod-1.t3coderelay.com' })
+      if (!input.endsWith('/oauth/token')) return answer(input, init)
+      const form = init!.body as URLSearchParams
+      exchange(form.get('subject_token'), form.get('scope'))
+      return Response.json({ access_token: server.session.accessToken, expires_in: 3600, scope: 'orchestration:read relay:read' })
+    })
+    pair('good-code')
+    fireEvent.click(await screen.findByRole('tab', { name: 'Machines' }))
+    fireEvent.click(await screen.findByText('Add T3 Connect for Box'))
+    // Asks for the same access the Tailscale pairing has: here, read-only.
+    expect(screen.getByLabelText('Pairing command').textContent).not.toContain('operate')
+    fireEvent.change(screen.getByLabelText('Pairing code'), { target: { value: 'second' } })
+    fireEvent.click(screen.getByText('Connect'))
+    await saved(() => expect(fleet.state.machines).toMatchObject([{ label: 'Box', route: 'Tailscale', automatic: true }]))
+    expect(exchange).toHaveBeenLastCalledWith('second', 'orchestration:read relay:read')
+    await waitFor(() => expect(screen.queryByText(/T3 Connect for Box/)).toBeNull())
   })
 
   it('tests the connection, turns the machine off and on, and removes it after asking', async () => {

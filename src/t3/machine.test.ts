@@ -229,17 +229,17 @@ describe('starting a thread', () => {
     expect(await machine.launch({ settings: { ...DEFAULT_SETTINGS, projectId: 'scratch', instanceId: '', model: '' }, title: 'Idea', text: 'Try it' })).toBe('new-thread')
     expect(server.calls.at(-1)).toMatchObject({
       tag: 'orchestration.launchThread',
-      payload: { projectId: 'scratch-id', title: 'Idea', modelSelection: { instanceId: 'claude', model: 'big' }, initialMessage: { text: 'Try it', attachments: [] } },
+      payload: { projectId: 'scratch-id', title: 'Idea', generateTitle: false, modelSelection: { instanceId: 'claude', model: 'big' }, initialMessage: { text: 'Try it', attachments: [] } },
     })
   })
 
   it('uses the saved project and model, with the recording attached', async () => {
     const { server, machine } = setup()
     await machine.launch({
-      settings: { ...DEFAULT_SETTINGS, projectId: 'web', instanceId: 'claude', model: 'small' }, title: 'Idea', text: 'Listen',
+      settings: { ...DEFAULT_SETTINGS, projectId: 'web', instanceId: 'claude', model: 'small' }, title: 'Idea', autoTitle: true, text: 'Listen',
       attachment: { name: 'v.wav', mimeType: 'audio/wav', bytes: wav() },
     })
-    expect(server.calls.at(-1)?.payload).toMatchObject({ projectId: 'web', modelSelection: { model: 'small' }, initialMessage: { attachments: [{ id: 'att-1' }] } })
+    expect(server.calls.at(-1)?.payload).toMatchObject({ projectId: 'web', generateTitle: true, modelSelection: { model: 'small' }, initialMessage: { attachments: [{ id: 'att-1' }] } })
   })
 
   it('lists only models a thread could start on', async () => {

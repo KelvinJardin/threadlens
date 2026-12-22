@@ -21,7 +21,7 @@ function WidgetKey({ fleet }: { fleet: Fleet }) {
   return (
     <Section
       label="Dashboard widget"
-      note="The T3 Code widget on the glasses Dashboard reads a summary from your widget bridge (see the README). Paste the bridge's WIDGET_KEY here, then add the widget to the Dashboard in the Even app."
+      note="The T3 Code widget on the glasses Dashboard reads a summary from your widget bridge (see the setup guide on GitHub). Paste the bridge's WIDGET_KEY here, then add the widget to the Dashboard in the Even app."
     >
       <div className="bg-surface px-4 py-2">
         <Input value={key ?? ''} onChange={e => setKey(e.target.value)} placeholder="Widget key" aria-label="Widget key" autoComplete="off" spellCheck={false} />
@@ -54,7 +54,8 @@ export function DisplayTab({ fleet, state }: { fleet: Fleet; state: FleetState }
           <ToggleRow key={f.value} label={f.label} hint={f.hint} checked={s.listFields.includes(f.value)} onChange={on => void fleet.updateSettings({ listFields: toggleField(s.listFields, f.value, on) })} />
         ))}
       </Section>
-      <WidgetKey fleet={fleet} />
+      {/* Only builds made with a bridge address contain the widget. */}
+      {import.meta.env.VITE_WIDGET_ENDPOINT && <WidgetKey fleet={fleet} />}
     </>
   )
 }

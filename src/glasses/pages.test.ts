@@ -46,7 +46,7 @@ describe('formatting', () => {
     expect(meter(150)).toBe('━━━━━━━━')
   })
   it('marks the current page among dots', () => {
-    expect(pageDots(['pinned', 'chats', 'usage'], 'usage')).toBe('○○●')
+    expect(pageDots(['pinned', 'dashboard', 'usage'], 'usage')).toBe('○○●')
   })
 })
 

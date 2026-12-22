@@ -49,6 +49,8 @@ export interface LaunchInput {
   settings: NewThreadSettings
   config: ServerConfig | null
   title: string
+  /** Let T3 name the thread from its first message; `title` shows until then, and stays if naming fails. */
+  autoTitle?: boolean
   text: string
   attachment?: Attachment
 }
@@ -68,7 +70,7 @@ export async function launchThread(net: Net, session: Session, input: LaunchInpu
     threadId: uuid(),
     projectId,
     title: input.title,
-    generateTitle: false,
+    generateTitle: input.autoTitle ?? false,
     modelSelection,
     runtimeMode: input.settings.runtimeMode,
     interactionMode: 'default',

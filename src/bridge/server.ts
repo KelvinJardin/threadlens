@@ -188,7 +188,7 @@ function main() {
       console.error(`build: ${error instanceof Error ? error.message : error}`)
     }
     send(200, data)
-  }).listen(port, host, () => console.log(`T3 G2 widget bridge on http://${host}:${port}`))
+  }).listen(port, host, () => console.log(`Thread Lens widget bridge on http://${host}:${port}`))
 }
 
 if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split('/').pop()!)) main()

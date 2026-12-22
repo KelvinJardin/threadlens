@@ -71,7 +71,7 @@ export function openStream<T>(options: StreamOptions<T>): StreamHandle {
       } else if (frame._tag === 'Exit' && String(frame.requestId) === id) {
         // The server ended the stream (for example a failure). Reconnect rather than going quiet.
         ws.close()
-        if (frame.exit && frame.exit._tag === 'Failure') console.warn('[t3-g2] stream failed:', failureMessage(frame.exit as never))
+        if (frame.exit && frame.exit._tag === 'Failure') console.warn('[thread-lens] stream failed:', failureMessage(frame.exit as never))
       }
     }
     ws.onerror = () => { /* onclose follows */ }

@@ -19,7 +19,7 @@ import { isBusy } from '../t3/pinned'
 import type { PinnedThread } from '../t3/types'
 import { clipWidth, fitWidth, SAFETY_PX, textWidth, wrapWidth } from './font'
 import {
-  age, alignRight, BAR_W, chatsHeader, MARK, plainText, chatBar, chatLines, clock, FULL_W, LIST_ROWS, listLayers,
+  age, alignRight, BAR_W, MARK, plainText, chatBar, chatLines, clock, FULL_W, LIST_ROWS, listLayers,
   listHeader, listStart, levelGlyph, markFor, rowsH, rowY, scrollbar, spinner, TEXT_W, THREAD_BODY_ROWS,
   attentionFirst, buildRows, CLOCK_W, formatClock, listDetail, loadedFor, PAGE_SIZE, TITLE_SIDE_W, titleBadge, SEP_KEY, type ListRow,
   approvalView, choiceLayers, choiceStart, DONE_KEY, questionView, type AnswerView,
@@ -120,6 +120,13 @@ type VoiceTarget =
    * `session` identifies the compose screen it was recorded on.
    */
   | { kind: 'new'; machineId: string | undefined; forPage: boolean; updates: PageUpdates; settings: NewThreadSettings; project: string; session: number }
+
+/** At most `max` characters, cut at a word where there is one. */
+function shorten(text: string, max: number): string {
+  if (text.length <= max) return text
+  const cut = text.slice(0, max)
+  return `${(cut.includes(' ') ? cut.slice(0, cut.lastIndexOf(' ')) : cut).trimEnd()}…`
+}
 
 /** Chat reads bottom-up: a short conversation sits just above the live line, not under the title. */
 const bottomAnchor = (lines: string[], rows: number) =>
@@ -289,10 +296,7 @@ export class GlassesController {
 
   /** Pinned threads, then the rest, each with what needs you and what is new on top. */
   private get threads(): PinnedThread[] {
-    if (this.page === 'chats') return attentionFirst(this.otherList, this.unread)
-    // With no Chats page, the other chats follow the pinned ones in their own section.
-    const others = this.fleet.state.settings.pages.includes('chats') ? [] : this.otherList
-    return [...attentionFirst(this.pinnedList, this.unread), ...attentionFirst(others, this.unread)]
+    return [...attentionFirst(this.pinnedList, this.unread), ...attentionFirst(this.otherList, this.unread)]
   }
 
   private unread = (thread: PinnedThread) => thread.updatedAt > (this.seen[keyOf(thread)] ?? '')
@@ -326,7 +330,7 @@ export class GlassesController {
       const at = boxes.findIndex(b => b.slot === slot)
       if (at >= 0) boxes.splice(at, 1)
     }
-    if (boxes.length > MAX_TEXT_BOXES) console.error('[t3-g2] too many containers on', nextLayout, boxes.length)
+    if (boxes.length > MAX_TEXT_BOXES) console.error('[thread-lens] too many containers on', nextLayout, boxes.length)
     this.latest = { layout: signature, boxes, menu, image }
     this.rendering = this.rendering.catch(() => {}).then(async () => {
       const frame = this.latest
@@ -383,9 +387,9 @@ export class GlassesController {
         // A reloaded WebView already owns a page; replace it instead.
         this.created = result === 0 || await this.bridge.rebuildPageContainer(new this.sdk.RebuildPageContainer(page))
         shown = this.created
-        if (!this.created) console.error('[t3-g2] could not create the glasses page', result)
+        if (!this.created) console.error('[thread-lens] could not create the glasses page', result)
       } else if (!(await this.bridge.rebuildPageContainer(new this.sdk.RebuildPageContainer(page)))) {
-        console.error('[t3-g2] page rebuild rejected', layout)
+        console.error('[thread-lens] page rebuild rejected', layout)
         shown = false
       }
       // The old page is still up if the glasses refused this one. Forget that this layout is showing, so
@@ -429,7 +433,7 @@ export class GlassesController {
     const { listFields } = this.fleet.state.settings
     const several = this.fleet.state.machines.length > 1
     const detail = (t: PinnedThread) => listDetail(listFields, t, this.machineOf(t)?.glance(t.id), several)
-    return buildRows(this.threads, this.unread, Date.now(), detail, this.loaded, this.page === 'chats' ? undefined : this.pinnedList.length)
+    return buildRows(this.threads, this.unread, Date.now(), detail, this.loaded, this.pinnedList.length)
   }
 
   /** Tells each machine which threads the list is showing, so it can follow what they are doing. */
@@ -459,13 +463,13 @@ export class GlassesController {
     const rows = this.rows()
     const cursor = this.cursor(rows)
     this.listTop = listStart(rows.length, cursor, this.listTop)
-    const bar = scrollbar(this.threads.length + 1 + (this.otherList.length ? 1 : 0), this.listTop, LIST_ROWS)
+    const bar = scrollbar(this.threads.length + 1 + (this.pinnedList.length && this.otherList.length ? 1 : 0), this.listTop, LIST_ROWS)
     const width = FULL_W - (bar.thumb ? BAR_W + 4 : 0)
     const { dim, bright } = listLayers(rows, cursor, this.listTop, width)
     const machines = this.fleet.state.machines.map(m => ({ label: m.label, connected: m.link === 'live' }))
-    const left = this.page === 'chats' ? chatsHeader(this.otherList, this.unread) : listHeader(this.pinnedList, machines).left
+    const left = listHeader(this.threads, machines).left
     // The list has no status row: a notice (a discarded voice message, a failed send) or the voice-send
-    // state borrows the header so it is not lost on Pinned or Chats.
+    // state borrows the header so it is not lost here.
     const transient = this.recorder.busy || this.sending || this.hold || this.notice ? this.statusRow(false).text : undefined
     const selected = this.threadAt(rows, cursor)
     const actions = selected && this.machineOf(selected)?.canOperateTasks ? listActionItems() : []
@@ -1647,10 +1651,12 @@ export class GlassesController {
     // Only what was captured when the recording stopped: the phone may have changed project or machine since.
     const { forPage, updates, settings, project } = target
     const stamp = new Date().toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
-    const title = forPage ? `Glasses page ${stamp}` : `Glasses ${stamp}`
+    // Words name the thread. A recording cannot: its text is our transcription prompt, so it keeps the time.
+    const words = 'text' in voice ? voice.text.replace(/\s+/g, ' ').trim() : ''
+    const title = forPage ? (words ? `Glasses page: ${shorten(words, 40)}` : `Glasses page ${stamp}`) : words ? shorten(words, 60) : `Glasses ${stamp}`
     const said = 'text' in voice ? spokenText(voice.text, settings) : voiceText(settings)
     const threadId = await machine.launch({
-      settings, title, text: forPage ? `${pagePrompt(updates)}\n\n${said}` : said,
+      settings, title, autoTitle: !forPage && words !== '', text: forPage ? `${pagePrompt(updates)}\n\n${said}` : said,
       ...('wav' in voice ? { attachment: { name: `voice-${Date.now()}.wav`, mimeType: 'audio/wav', bytes: voice.wav } } : {}),
     })
     // `sending` stays set until the screen is settled, so the phone cannot open a thread in between. Even so,
@@ -1658,7 +1664,7 @@ export class GlassesController {
     const stillComposing = () => this.screen === 'compose' && this.composeSession === target.session
     if (forPage) {
       const id = threadPageId(machine.id, threadId)
-      const page: ThreadPage = { id, machineId: machine.id, threadId, title: 'New page', updates }
+      const page: ThreadPage = { id, machineId: machine.id, threadId, title: words ? shorten(words, 24) : 'New page', updates }
       // The page lists are read fresh: they may have changed during the launch, and are not launch settings.
       const current = this.fleet.state.settings
       await this.fleet.updateSettings({
@@ -1806,7 +1812,7 @@ export class GlassesController {
       if (this.latched && !this.recorder.paused) return // hands-free: the touchpad is not held
       this.latched = false // holding to continue a paused hands-free recording goes back to push-to-talk
       if (this.screen === 'list' && this.page && isThreadPage(this.page)) void this.startRecording()
-      else if (this.screen === 'list') { if (this.page === 'pinned' || this.page === 'chats') this.jumpToTop() }
+      else if (this.screen === 'list') { if (this.page === 'pinned') this.jumpToTop() }
       else void this.startRecording()
       return
     }

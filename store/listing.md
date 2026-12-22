@@ -11,7 +11,7 @@
 **Cover image (576×288):** `store/screenshots/2-live-thread.png`
 
 **Screenshots (576×288, from the simulator):**
-1. `1-list.png`: pinned threads with live status
+1. `1-list.png`: your threads with live status, pinned ones first
 2. `2-live-thread.png`: a thread working, with the live activity line
 3. `3-question.png`: answering an agent's question
 4. `4-multi-select.png`: a multi-select answer
@@ -19,12 +19,11 @@
 6. `6-dashboard.png`: the dashboard: what needs you (with approve or deny), what is running, machines, spend, limits
 7. `7-usage.png`: usage across all your Claude and Codex accounts: how many are free, what resets first
 8. `8-thread-page.png`: a page a thread made, with a chart, kept up to date
-9. `9-chats.png`: every other open chat
-10. `10-usage-accounts.png`: each account's limits and when it comes back
-11. `11-tasks.png`: scheduled tasks, run or pause from the glasses
-12. `12-thread-actions.png` — pin, settle or stop a thread
-13. `13-table.png` — a reply with a table
-14. `14-new-thread.png` — choose a project for a new thread
+9. `10-usage-accounts.png`: each account's limits and when it comes back
+10. `11-tasks.png`: scheduled tasks, run or pause from the glasses
+11. `12-thread-actions.png` — pin, settle or stop a thread
+12. `13-table.png` — a reply with a table
+13. `14-new-thread.png` — choose a project for a new thread
 
 **Icon (24×24, monochrome):** `store/icon.png`
 
@@ -34,7 +33,7 @@ Keep your coding agents moving from your glasses.
 
 Thread Lens shows your T3 Code threads live: which agents are working, what each is doing right now, and replies as they stream in. Hold the touchpad to send a voice message that steers the running agent; your own T3 server turns it into text with its local speech model.
 
-- Pages you choose and switch from the glasses menu: Pinned, Chats, a Dashboard, Usage, Scheduled tasks
+- Pages you choose and switch from the glasses menu: Threads, a Dashboard, Usage, Scheduled tasks
 - Usage across all your Claude and Codex accounts, even behind a proxy: how many are free, which resets first, what is left, per-account limits, reset credits
 - Dashboard: what needs you (allow or deny an approval from there), what is running, machines, spend, limits
 - Your own pages: tell a thread what to show and it builds the page, charts too, and keeps it fresh
@@ -60,9 +59,9 @@ An independent client; not affiliated with T3 Tools or Even Realities.
 
 **Connections** — Traffic to a paired T3 Connect address passes through the managed tunnel.
 
-## Release notes (0.3.0)
+## Release notes (0.3.1)
 
-Manage threads from the glasses, pause a voice countdown with a tap, and read tables as labelled rows. Pair a second address for optional T3 Connect fallback.
+Add a machine's T3 Connect address from the phone without looking it up. Pairing is clearer, with a copyable command and useful errors when a machine can't be reached. Threads started by voice are named from what you said. The glasses open on all your threads, pinned ones first. Tidier phone screens and a new icon.
 
 ## Reviewer notes
 

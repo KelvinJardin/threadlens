@@ -109,7 +109,7 @@ export function listDetail(fields: readonly ListField[], t: PinnedThread, glance
 
 /** The divider before the threads that are not pinned. Not selectable. */
 export const SEP_KEY = 'sep'
-export const SEP_ROW: ListRow = { key: SEP_KEY, mark: 'sep', title: '── Other chats ──', side: '', detail: '' }
+export const SEP_ROW: ListRow = { key: SEP_KEY, mark: 'sep', title: '── Other threads ──', side: '', detail: '' }
 
 /** Threads waiting on you first, then ones with a new reply, then the rest. Each group keeps its order. */
 export function attentionFirst(threads: PinnedThread[], unread: (t: PinnedThread) => boolean): PinnedThread[] {
@@ -132,11 +132,11 @@ export function buildRows(
   now: number,
   detail: (t: PinnedThread) => string = () => '',
   loaded: number = PAGE_SIZE,
-  /** Threads from this index on are not pinned; a divider goes before the first one that is loaded. */
+  /** Threads from this index on are not pinned; a divider goes before the first one that is loaded, if any are pinned. */
   split: number = threads.length,
 ): ListRow[] {
   const rows = threads.slice(0, loaded).map(t => threadRow(t, unread(t), now, detail(t)))
-  return [NEW_ROW, ...(rows.length > split ? [...rows.slice(0, split), SEP_ROW, ...rows.slice(split)] : rows)]
+  return [NEW_ROW, ...(split > 0 && rows.length > split ? [...rows.slice(0, split), SEP_ROW, ...rows.slice(split)] : rows)]
 }
 
 /** How many threads to have loaded once the cursor is on row `cursor` (row 0 is `+ New thread`). */
@@ -203,7 +203,7 @@ export function listHeader(threads: PinnedThread[], machines: HeaderMachine[]): 
   const parts: string[] = []
   if (ask) parts.push(`${MARK.ask} ${ask} ${ask === 1 ? 'needs' : 'need'} you`)
   if (run) parts.push(`${MARK.run} ${run} running`)
-  const left = parts.length ? parts.join('   ') : threads.length ? 'All quiet' : 'Nothing pinned'
+  const left = parts.length ? parts.join('   ') : threads.length ? 'All quiet' : 'No open threads'
 
   const online = machines.filter(m => m.connected).length
   const dot = online === machines.length && machines.length ? MARK.new : MARK.done
@@ -211,17 +211,6 @@ export function listHeader(threads: PinnedThread[], machines: HeaderMachine[]): 
     ? `${dot} ${machines[0].label}`
     : `${dot} ${online === machines.length ? `${machines.length} machines` : `${online} of ${machines.length} online`}`
   return { left, right }
-}
-
-/** The Chats page header: how many open threads are not pinned, and how many have a new reply. */
-export function chatsHeader(threads: PinnedThread[], unread: (t: PinnedThread) => boolean): string {
-  const fresh = threads.filter(t => markFor(t.status, t.needsInput, unread(t)) === 'new').length
-  const ask = threads.filter(t => markFor(t.status, t.needsInput, false) === 'ask').length
-  return [
-    threads.length ? `${threads.length} other ${threads.length === 1 ? 'chat' : 'chats'}` : 'No other chats',
-    ask ? `${MARK.ask} ${ask}` : '',
-    fresh ? `${MARK.new} ${fresh} new` : '',
-  ].filter(Boolean).join('   ')
 }
 
 /**

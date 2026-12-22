@@ -106,14 +106,23 @@ describe('getting around', () => {
 
   it('goes back to the first page on double tap, then leaves the app', async () => {
     const g = await glasses()
-    await g.pick('Chats')
-    await g.choose('Spike: cache')
+    await g.pick('Dashboard')
+    expect(g.screen()).not.toContain('New thread')
     await g.doubleTap()
     expect(g.screen()).toContain('Fix flaky checkout')
-    expect(g.screen()).not.toContain('Spike: cache')
     expect(g.bridge.shutDownPageContainer).not.toHaveBeenCalled()
     await g.doubleTap()
     expect(g.bridge.shutDownPageContainer).toHaveBeenCalledOnce()
+  })
+
+  it('lands on pinned threads, with every other thread below a divider', async () => {
+    const g = await glasses()
+    expect(g.text('body')).toContain('Fix flaky checkout')
+    expect(g.menu().join()).not.toContain('Chats')
+    await g.choose('Spike: cache')
+    expect(g.text('body')).toContain('── Other threads ──')
+    await g.tap()
+    expect(g.text('head')).toContain('Spike: cache')
   })
 
   it('jumps to the top of the list', async () => {
@@ -291,6 +300,9 @@ describe('thread menu', () => {
     await g.pick('Unpin thread')
     expect(g.demo().isPinned('d1')).toBe(false)
     await g.doubleTap()
+    // The highlight followed the unpinned thread down to the others.
+    expect(g.text('selected')).toContain('Fix flaky checkout')
+    await g.pick('Jump to top')
     await g.choose('Release notes')
     await g.pick('Snooze until tomorrow')
     expect(snooze).toHaveBeenCalledWith('d3', expect.any(String))
@@ -403,6 +415,19 @@ describe('talking', () => {
     expect(launch.mock.calls[0][0].settings.projectId).toBe(project)
     await g.wait(3_000)
     expect(g.text('body')).toContain('New thread started')
+  })
+
+  it('lets T3 name a thread from the words, but not from a bare recording', async () => {
+    const g = await glasses({ settings: { sendDelay: 0 } })
+    const launch = vi.spyOn(g.demo(), 'launch')
+    const heard = vi.spyOn(g.demo(), 'transcribe').mockResolvedValue('Find out why the nightly backup job\nkeeps failing on the storage server this week')
+    const say = async () => { await g.tap(); await g.press(); await g.speak(); await g.release(); await g.wait(3_000) }
+    await say()
+    expect(launch.mock.calls[0][0]).toMatchObject({ autoTitle: true, title: 'Find out why the nightly backup job keeps failing on the…' })
+    await g.doubleTap()
+    heard.mockResolvedValue(null)
+    await say()
+    expect(launch.mock.calls[1][0]).toMatchObject({ autoTitle: false, title: expect.stringMatching(/^Glasses \w+ \d+/) })
   })
 
   it('answers a question by voice with the words the server heard', async () => {

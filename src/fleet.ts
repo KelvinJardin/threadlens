@@ -2,12 +2,12 @@ import type { Net } from './net'
 import { DEFAULT_SETTINGS, loadSettings, normalizePages, pagePrompt, saveSettings, UPDATE_RULE, threadPageId, type NewThreadSettings, type Page, type PageUpdates, type ThreadPage } from './settings'
 import { CANDIDATE_ORIGINS } from './config'
 import { diagnose, type DiagStep } from './t3/diagnose'
-import { exchangePairing, fetchDescriptor, sessionIdForRemoval, type Descriptor } from './t3/http'
+import { exchangePairing, fetchConnectOrigin, fetchDescriptor, findServer, sessionIdForRemoval, type Descriptor } from './t3/http'
 import { canOperate } from './t3/launch'
 import { askingFirst } from './t3/pinned'
 import { DEMO_ID, DEMO_PAGE_THREAD, DemoMachine } from './t3/demo'
 import { Machine, type LinkState, type MachineRecord } from './t3/machine'
-import { parsePairing, type PairPermissions } from './t3/pairing'
+import { parsePairing, permissionsOf, type PairPermissions } from './t3/pairing'
 import { pairRoutes, routeName } from './t3/routes'
 import { sessionExpired, type Store } from './t3/session'
 import type { PinnedThread } from './t3/types'
@@ -26,6 +26,8 @@ export interface MachineView {
   /** Turned off: paired but not connected, so its threads and stats are left out everywhere. */
   off: boolean
 }
+
+export interface ConnectOffer { id: string; label: string; origin: string; permissions: PairPermissions }
 
 export interface FoundMachine {
   origin: string
@@ -183,7 +185,7 @@ export class Fleet {
 
   async pair(host: string, code: string, permissions?: PairPermissions) {
     const target = parsePairing(host, code)
-    const descriptor = await fetchDescriptor(this.net, target.origin)
+    const descriptor = await findServer(this.net, target.origin)
     const session = await exchangePairing(this.net, target, this.clientLabel, permissions)
     const id = descriptor.environmentId
     const previous = this.machines.get(id)?.record ?? this.offRecords.get(id)
@@ -216,6 +218,16 @@ export class Fleet {
       found.push({ origin: hit.origin, label: hit.descriptor.label, os: hit.descriptor.platform?.os ?? '' })
     }
     return found
+  }
+
+  /** Machines paired over Tailscale whose T3 Connect address could be added as a fallback, with the access to ask for. */
+  async connectOffers(): Promise<ConnectOffer[]> {
+    const offers = await Promise.all([...this.machines.values()].map(async ({ id, record }) => {
+      if (id === DEMO_ID || record.alternate || routeName(record.session.origin) !== 'Tailscale') return null
+      const origin = await fetchConnectOrigin(this.net, record.session)
+      return origin ? { id, label: record.label, origin, permissions: permissionsOf(record.session.scope) } : null
+    }))
+    return offers.filter(o => o !== null)
   }
 
   async remove(id: string) {

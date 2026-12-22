@@ -6,7 +6,7 @@ Swipe to move, tap to choose and double tap to go back. Tap and then hold to ope
 
 | Where | What to do |
 | --- | --- |
-| Pinned or Chats | Highlight a thread and open the menu. **Snooze until tomorrow** hides it until 8 a.m. local time. **Settle** files it away. For six seconds the menu offers **Undo settle**. |
+| Threads | Highlight a thread and open the menu. **Snooze until tomorrow** hides it until 8 a.m. local time. **Settle** files it away. For six seconds the menu offers **Undo settle**. |
 | Open thread | Use the menu to pin or unpin, settle, or stop an active run. Pinning changes T3’s own pinned list. |
 | New thread | Swipe to choose a project. When several machines are paired, tap to switch between machine and project. Hold to record your request. |
 | Pending question | Tap to open it, swipe through choices, then tap to select. For an approval, read the action before choosing a decision. |

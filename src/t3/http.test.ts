@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { Net } from '../net'
-import { exchangePairing, sessionIdForRemoval, uploadUrl } from './http'
+import { exchangePairing, fetchConnectOrigin, findServer, sessionIdForRemoval, uploadUrl } from './http'
 
 describe('uploadUrl', () => {
   const origin = 'https://mac.tail.ts.net'
@@ -25,6 +25,33 @@ describe('uploadUrl', () => {
   })
 })
 
+describe('fetchConnectOrigin', () => {
+  const session = { origin: 'https://m.example.ts.net', accessToken: 'x', expiresAt: 0, scope: 'orchestration:read relay:read' }
+  const linked = { linked: true, linkRevoked: false, managedTunnelActive: true, tunnelHostname: 'prod-1.t3coderelay.com' }
+  const ask = (body: object, status = 200, scope = session.scope) =>
+    fetchConnectOrigin({ fetch: async () => Response.json(body, { status }) } as unknown as Net, { ...session, scope })
+  it('gives the address only while T3 Connect is usable, and only a T3 Connect one', async () => {
+    expect(await ask(linked)).toBe('https://prod-1.t3coderelay.com')
+    expect(await ask({ ...linked, linkRevoked: true })).toBeNull()
+    expect(await ask({ ...linked, managedTunnelActive: false })).toBeNull()
+    expect(await ask({ ...linked, tunnelHostname: 'evil.example/x.t3coderelay.com' })).toBeNull()
+    expect(await ask({ linked: true })).toBeNull()
+    expect(await ask({}, 403)).toBeNull()
+    expect(await ask(linked, 200, 'orchestration:read')).toBeNull()
+  })
+})
+
+describe('findServer', () => {
+  it('gives up on a server that never answers', async () => {
+    vi.useFakeTimers()
+    const found = findServer({ fetch: () => new Promise(() => {}) } as unknown as Net, 'https://lan.example')
+    const failed = expect(found).rejects.toThrow("Can't reach lan.example")
+    await vi.advanceTimersByTimeAsync(12_000)
+    await failed
+    vi.useRealTimers()
+  })
+})
+
 describe('pairing permissions', () => {
   const target = { origin: 'https://machine.example.ts.net', credential: 'one-time' }
   it('limits even a broad pairing code to the selected scopes', async () => {
@@ -38,9 +65,9 @@ describe('pairing permissions', () => {
     await exchangePairing(net, target, 'test', { readOnly: true, providers: true })
     await exchangePairing(net, target, 'test', { diagnostics: true, providers: true })
     expect(scopes).toEqual([
-      'orchestration:read orchestration:operate',
-      'orchestration:read',
-      'orchestration:read orchestration:operate diagnostics:read providers:manage',
+      'orchestration:read orchestration:operate relay:read',
+      'orchestration:read relay:read',
+      'orchestration:read orchestration:operate diagnostics:read providers:manage relay:read',
     ])
   })
 

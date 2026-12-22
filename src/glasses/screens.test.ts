@@ -69,7 +69,7 @@ describe('list', () => {
     const mac = [{ label: 'MacBook Pro', connected: true }]
     expect(listHeader([thread({ needsInput: true }), thread({ needsInput: true })], mac).left).toBe('★ 2 need you')
     expect(listHeader([thread()], mac).left).toBe('All quiet')
-    expect(listHeader([], mac).left).toBe('Nothing pinned')
+    expect(listHeader([], mac).left).toBe('No open threads')
   })
   it('names the machine on the right, and says when some are offline', () => {
     expect(listHeader([], [{ label: 'MacBook Pro', connected: true }]).right).toBe('● MacBook Pro')
@@ -349,11 +349,12 @@ describe('ordering and the other-chats section', () => {
     const keys = (loaded: number) => buildRows(list, () => false, NOW, undefined, loaded, 2).map(r => r.key.split(':').pop())
     expect(keys(10)).toEqual(['new', 'a', 'b', SEP_KEY, 'c', 'd'])
     expect(keys(2)).toEqual(['new', 'a', 'b']) // not reached yet
+    expect(buildRows(list, () => false, NOW, undefined, 10, 0)).toHaveLength(5) // nothing pinned: no divider
     expect(buildRows(list, () => false, NOW)).toHaveLength(5) // no split given: no divider
   })
   it('draws the divider as a label with no mark', () => {
     const rows = buildRows(['a', 'b'].map(id => named(id)), () => false, NOW, undefined, 10, 1)
     const { dim } = listLayers(rows, 0, 0, 500)
-    expect(dim.split('\n')[2]).toBe('── Other chats ──')
+    expect(dim.split('\n')[2]).toBe('── Other threads ──')
   })
 })

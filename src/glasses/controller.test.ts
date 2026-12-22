@@ -404,6 +404,17 @@ describe('a new thread from the compose screen keeps what was set when the recor
     expect(g.launch.mock.calls[0][1].settings).toMatchObject(launchSettings)
   })
 
+  it('names a page made by voice after what was asked for', async () => {
+    const g = setup(3, async () => 'Open pull requests and deploys')
+    await g.start()
+    await g.peek.openCompose('page')
+    await g.record()
+    await vi.advanceTimersByTimeAsync(3000)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(g.launch.mock.calls[0][1]).toMatchObject({ autoTitle: false, title: 'Glasses page: Open pull requests and deploys' })
+    expect(g.state.settings.threadPages.at(-1)?.title).toBe('Open pull requests and…')
+  })
+
   it('a thread opened from the phone while the new page is being saved is not replaced by the page', async () => {
     const g = setup()
     await g.start()
