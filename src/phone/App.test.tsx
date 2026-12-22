@@ -83,6 +83,14 @@ describe('phone in demo mode', () => {
     await waitFor(() => expect(pinned()).toBe(false))
   })
 
+  it('explains the gestures without leaving the app, with GitHub one tap further', async () => {
+    await open()
+    fireEvent.click(screen.getByText('Try the demo'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Help' }))
+    expect(screen.getByText('Tap, then hold')).toBeTruthy()
+    expect(screen.getByRole('link', { name: /GitHub/ }).getAttribute('href')).toContain('github.com/astorrer/threadlens')
+  })
+
   it('goes back to the home screen with the arrow', async () => {
     await open()
     fireEvent.click(screen.getByText('Try the demo'))

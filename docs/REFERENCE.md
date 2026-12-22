@@ -33,7 +33,7 @@ The glasses have pages. Tap, then hold, to open the menu and switch; double tap 
 
 ## On the phone
 
-The app's page in the Even Realities app holds everything the glasses don't. Its home screen lists your threads (tap one to open it on the glasses; a yellow star needs you; the pin beside it pins or unpins it), under a tile for each group of settings:
+The app's page in the Even Realities app holds everything the glasses don't. Its home screen lists your threads (tap one to open it on the glasses; a yellow star needs you; the pin beside it pins or unpins it), under a tile for each group of settings, and **Help** with the gestures and common problems:
 
 | Pages | Display | Alerts | Voice | Machines |
 |---|---|---|---|---|
