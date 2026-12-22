@@ -1,3 +1,4 @@
+import { tableRows } from './tables'
 import { isDenyDecision } from './decisions'
 import { charWidth, fitWidth, LINE_PX, SAFETY_PX, textWidth, wrapWidth } from './font'
 import { FIT_NOTE_START, type ListField } from '../settings'
@@ -258,7 +259,7 @@ export function formatClock(date: Date, format: 'off' | '12h' | '24h'): string {
 
 /** Strips markdown markers the glasses can't render. */
 export function plainText(markdown: string): string {
-  return markdown
+  return tableRows(markdown)
     .replace(/```[a-z]*\n?/gi, '')
     .replace(/^#{1,6}\s+/gm, '')
     .replace(/\*\*(.+?)\*\*/g, '$1')
