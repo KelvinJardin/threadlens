@@ -91,7 +91,7 @@ export const SCROLL_BYS: Array<{ value: ScrollBy; label: string }> = [
 ]
 
 /** The glasses' built-in top-level pages, in the order they cycle. */
-export type BuiltinPage = 'pinned' | 'chats' | 'dashboard' | 'usage' | 'tasks'
+export type BuiltinPage = 'pinned' | 'dashboard' | 'usage' | 'tasks'
 
 /** A page is a built-in one, or `thread:<machine>:<thread>`: a thread whose latest reply is the page. */
 export type Page = BuiltinPage | `thread:${string}`
@@ -118,8 +118,7 @@ export const threadPageId = (machineId: string, threadId: string): ThreadPage['i
 export const isThreadPage = (page: Page): page is ThreadPage['id'] => page.startsWith('thread:')
 
 export const PAGES: Array<{ value: BuiltinPage; label: string; hint: string }> = [
-  { value: 'pinned', label: 'Pinned', hint: 'Your pinned threads.' },
-  { value: 'chats', label: 'Chats', hint: 'Every other open thread, newest first.' },
+  { value: 'pinned', label: 'Threads', hint: 'Your pinned threads, then every other open thread, newest first.' },
   { value: 'dashboard', label: 'Dashboard', hint: 'What needs you, what is running, your machines, spend and limits.' },
   { value: 'usage', label: 'Usage', hint: 'Plan limits with reset credits, and token spend by model.' },
   { value: 'tasks', label: 'Scheduled tasks', hint: 'Your T3 scheduled tasks: run one now, or pause and resume it.' },
@@ -246,9 +245,13 @@ export function normalizeSettings(raw: unknown): NewThreadSettings {
   }
 }
 
+/** Pinned and Chats used to be separate pages; both are now Threads, still saved as `pinned`. */
+const mergedPage = (page: unknown) => (page === 'chats' ? 'pinned' : page)
+
 function pagesOf(rawPages: unknown, rawStart: unknown, threadPages: ThreadPage[]) {
-  const pages = normalizePages(rawPages, threadPages)
-  return { pages, threadPages, startPage: pages.includes(rawStart as Page) ? (rawStart as Page) : pages[0] }
+  const pages = normalizePages(Array.isArray(rawPages) ? rawPages.map(mergedPage) : rawPages, threadPages)
+  const start = mergedPage(rawStart) as Page
+  return { pages, threadPages, startPage: pages.includes(start) ? start : pages[0] }
 }
 
 /**

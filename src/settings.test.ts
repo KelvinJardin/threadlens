@@ -79,13 +79,17 @@ describe('settings', () => {
     expect(normalizeSettings({ listFields: [] }).listFields).toEqual([])
     expect(normalizeSettings({ listFields: 'activity' }).listFields).toEqual(['activity', 'machine'])
   })
-  it('enables every built-in page by default and opens on Pinned', () => {
-    expect(normalizeSettings({}).pages).toEqual(['pinned', 'chats', 'dashboard', 'usage', 'tasks'])
+  it('enables every built-in page by default and opens on Threads', () => {
+    expect(normalizeSettings({}).pages).toEqual(['pinned', 'dashboard', 'usage', 'tasks'])
     expect(normalizeSettings({}).startPage).toBe('pinned')
   })
   it('switches on the Scheduled tasks page for settings saved before it existed', () => {
     expect(normalizeSettings({ pages: ['pinned', 'usage'] }).pages).toEqual(['pinned', 'usage', 'tasks'])
     expect(normalizeSettings({ pages: ['pinned'], alerts: {} }).pages).toEqual(['pinned'])
+  })
+  it('turns a saved Chats page into Threads, which now lists both', () => {
+    expect(normalizeSettings({ pages: ['pinned', 'chats', 'usage'], startPage: 'chats', alerts: {} })).toMatchObject({ pages: ['pinned', 'usage'], startPage: 'pinned' })
+    expect(normalizeSettings({ pages: ['chats'], startPage: 'chats', alerts: {} })).toMatchObject({ pages: ['pinned'], startPage: 'pinned' })
   })
   it('keeps at least one page, a valid start page, and thread pages that are known', () => {
     expect(normalizeSettings({ pages: [], alerts: {} }).pages).toEqual(['pinned'])

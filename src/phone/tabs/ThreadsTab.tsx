@@ -36,7 +36,7 @@ export function ThreadsTab({ fleet, state, onToast }: { fleet: Fleet; state: Fle
   return (
     <>
       <ThreadList title="Pinned · tap to open on your glasses" empty="Pin a thread in T3 and it shows up here and on your glasses." threads={state.threads} multi={multi} onOpen={open} />
-      <ThreadList title="Other chats" empty="No other open threads." threads={state.others} multi={multi} onOpen={open} />
+      <ThreadList title="Other threads" empty="No other open threads." threads={state.others} multi={multi} onOpen={open} />
     </>
   )
 }

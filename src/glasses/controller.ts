@@ -19,7 +19,7 @@ import { isBusy } from '../t3/pinned'
 import type { PinnedThread } from '../t3/types'
 import { clipWidth, fitWidth, SAFETY_PX, textWidth, wrapWidth } from './font'
 import {
-  age, alignRight, BAR_W, chatsHeader, MARK, plainText, chatBar, chatLines, clock, FULL_W, LIST_ROWS, listLayers,
+  age, alignRight, BAR_W, MARK, plainText, chatBar, chatLines, clock, FULL_W, LIST_ROWS, listLayers,
   listHeader, listStart, levelGlyph, markFor, rowsH, rowY, scrollbar, spinner, TEXT_W, THREAD_BODY_ROWS,
   attentionFirst, buildRows, CLOCK_W, formatClock, listDetail, loadedFor, PAGE_SIZE, TITLE_SIDE_W, titleBadge, SEP_KEY, type ListRow,
   approvalView, choiceLayers, choiceStart, DONE_KEY, questionView, type AnswerView,
@@ -296,10 +296,7 @@ export class GlassesController {
 
   /** Pinned threads, then the rest, each with what needs you and what is new on top. */
   private get threads(): PinnedThread[] {
-    if (this.page === 'chats') return attentionFirst(this.otherList, this.unread)
-    // With no Chats page, the other chats follow the pinned ones in their own section.
-    const others = this.fleet.state.settings.pages.includes('chats') ? [] : this.otherList
-    return [...attentionFirst(this.pinnedList, this.unread), ...attentionFirst(others, this.unread)]
+    return [...attentionFirst(this.pinnedList, this.unread), ...attentionFirst(this.otherList, this.unread)]
   }
 
   private unread = (thread: PinnedThread) => thread.updatedAt > (this.seen[keyOf(thread)] ?? '')
@@ -436,7 +433,7 @@ export class GlassesController {
     const { listFields } = this.fleet.state.settings
     const several = this.fleet.state.machines.length > 1
     const detail = (t: PinnedThread) => listDetail(listFields, t, this.machineOf(t)?.glance(t.id), several)
-    return buildRows(this.threads, this.unread, Date.now(), detail, this.loaded, this.page === 'chats' ? undefined : this.pinnedList.length)
+    return buildRows(this.threads, this.unread, Date.now(), detail, this.loaded, this.pinnedList.length)
   }
 
   /** Tells each machine which threads the list is showing, so it can follow what they are doing. */
@@ -466,13 +463,13 @@ export class GlassesController {
     const rows = this.rows()
     const cursor = this.cursor(rows)
     this.listTop = listStart(rows.length, cursor, this.listTop)
-    const bar = scrollbar(this.threads.length + 1 + (this.otherList.length ? 1 : 0), this.listTop, LIST_ROWS)
+    const bar = scrollbar(this.threads.length + 1 + (this.pinnedList.length && this.otherList.length ? 1 : 0), this.listTop, LIST_ROWS)
     const width = FULL_W - (bar.thumb ? BAR_W + 4 : 0)
     const { dim, bright } = listLayers(rows, cursor, this.listTop, width)
     const machines = this.fleet.state.machines.map(m => ({ label: m.label, connected: m.link === 'live' }))
-    const left = this.page === 'chats' ? chatsHeader(this.otherList, this.unread) : listHeader(this.pinnedList, machines).left
+    const left = listHeader(this.threads, machines).left
     // The list has no status row: a notice (a discarded voice message, a failed send) or the voice-send
-    // state borrows the header so it is not lost on Pinned or Chats.
+    // state borrows the header so it is not lost here.
     const transient = this.recorder.busy || this.sending || this.hold || this.notice ? this.statusRow(false).text : undefined
     const selected = this.threadAt(rows, cursor)
     const actions = selected && this.machineOf(selected)?.canOperateTasks ? listActionItems() : []
@@ -1815,7 +1812,7 @@ export class GlassesController {
       if (this.latched && !this.recorder.paused) return // hands-free: the touchpad is not held
       this.latched = false // holding to continue a paused hands-free recording goes back to push-to-talk
       if (this.screen === 'list' && this.page && isThreadPage(this.page)) void this.startRecording()
-      else if (this.screen === 'list') { if (this.page === 'pinned' || this.page === 'chats') this.jumpToTop() }
+      else if (this.screen === 'list') { if (this.page === 'pinned') this.jumpToTop() }
       else void this.startRecording()
       return
     }

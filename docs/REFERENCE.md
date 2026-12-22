@@ -6,8 +6,7 @@
 
 The glasses have pages. Tap, then hold, to open the menu and switch; double tap goes back to the page they open on. Dots at the top right show which page you are on. Choose which pages to show, and which one to open on, on the phone.
 
-- **Pinned**: your pinned threads (see List below).
-- **Chats**: every other open thread, newest first.
+- **Threads**: the page the glasses open on. Your pinned threads, then every other open thread, newest first (see List below).
 - **Dashboard**: what needs you (tap to open it), what is running and what each is doing, each machine's CPU and memory, today's spend, the busiest usage limit and the next scheduled run.
 - **Usage**: every provider's limits, pooled across all its accounts. With a usage-limit source (a proxy holding several Claude and Codex subscriptions) it shows, per provider, how many accounts are free, which account frees up first, and what is left in each window (session, weekly, per model) as a meter. Tap a provider to list its accounts with each window's use and time to reset: free ones first, then blocked ones by when they come back. Tap an account that has a reset credit, then tap again, to spend it. Below that: spend and tokens for today and the last 7 days, and the most expensive models. Accounts reported by several machines are counted once.
 - **Scheduled tasks**: your T3 scheduled tasks and when each runs next; tap twice to run one now; pause or resume it from the menu.
@@ -17,7 +16,7 @@ The glasses have pages. Tap, then hold, to open the menu and switch; double tap 
 - **Thread actions** — Highlight a thread to settle it or snooze until 8 a.m. tomorrow. In an open thread you can pin, unpin, settle or stop a running turn. The menu offers Undo settle for six seconds. Changes apply to T3 on all devices.
 - **Quick replies**: in a thread, tap then hold opens the menu with canned replies ("Continue", "Ship it", …) that you set on the phone; one pick sends it.
 
-- **List**: your pinned threads (not settled or snoozed), ten at a time, loading the next ten as you reach the end, each with a status mark (threads waiting on you first, then ones with a new reply), and a right-hand column: `▶ 3:12` running with its timer, `★` waiting for you, `●` new reply, `○` done, `■` failed. `+ New thread` is always first. On the New thread screen, swipe to pick the project ("No project" included). With more than one machine paired, tap switches between Machine and Project.
+- **List**: your pinned threads, then the others under a divider (not settled or snoozed), ten at a time, loading the next ten as you reach the end, each with a status mark (in each part, threads waiting on you first, then ones with a new reply), and a right-hand column: `▶ 3:12` running with its timer, `★` waiting for you, `●` new reply, `○` done, `■` failed. `+ New thread` is always first. On the New thread screen, swipe to pick the project ("No project" included). With more than one machine paired, tap switches between Machine and Project.
 - **Thread**: the latest messages, newest at the bottom, with a live line under them showing what the agent is doing (`▅ $ pnpm test`, `▃ edit auth.ts`, `▇ thinking`).
 - **Scrolling** follows new output. Swipe up to read back; it stops following and shows `▼ 3 new · tap for latest`. Tap, or swipe back to the bottom, to resume. To move faster, set **Each swipe scrolls** to **A whole screen** on the phone (Display tab): each swipe then turns a page, in threads and in your own pages.
 - **Questions and approvals**: when an agent asks something, the live line says `★ a question for you · tap to answer`. Tap to answer one question at a time: swipe to an option, tap to pick (or tick, for multi-select), or hold to say your answer. Approvals (run a command, change files) work the same way with the agent's own options.
@@ -38,7 +37,7 @@ The app's page in the Even Realities app holds everything the glasses don't, in 
 
 | Threads | Pages | Display | Alerts | Voice | Machines |
 |---|---|---|---|---|---|
-| Pinned and other chats; tap one to open it on the glasses | Turn pages on or off, pick the page to open on, make pages from a description, set how each updates | Density, scroll by lines or whole screens, the clock, what the list shows beside each title, and whether per-model limits (like Fable) show on Usage | What to be alerted about, the limit warning level, the daily budget | Time to cancel a voice message, quick replies, voice instructions, defaults for new threads | Paired machines, connection test, pairing; swipe a machine right to turn it off (its threads, stats and alerts are hidden, it stays paired) or left to remove it |
+| Pinned and other threads; tap one to open it on the glasses | Turn pages on or off, pick the page to open on, make pages from a description, set how each updates | Density, scroll by lines or whole screens, the clock, what the list shows beside each title, and whether per-model limits (like Fable) show on Usage | What to be alerted about, the limit warning level, the daily budget | Time to cancel a voice message, quick replies, voice instructions, defaults for new threads | Paired machines, connection test, pairing; swipe a machine right to turn it off (its threads, stats and alerts are hidden, it stays paired) or left to remove it |
 
 | Pages | Alerts | Voice |
 |---|---|---|
