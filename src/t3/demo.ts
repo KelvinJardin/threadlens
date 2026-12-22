@@ -348,6 +348,14 @@ export class DemoMachine extends Machine {
       : 'Thanks, carrying on with that.')
   }
 
+  override async setPinned(threadId: string, pinned: boolean) {
+    const t = this.threads.get(threadId)
+    if (!t) throw new Error('This thread is no longer available.')
+    t.shell = { ...t.shell, pinnedAt: pinned ? iso(0) : null, pinOrderKey: pinned ? threadId : null }
+    this.publish()
+    this.changed()
+  }
+
   /** Settling hides the thread from the list, like a real machine's shell update does. */
   override async settleThread(threadId: string) {
     const t = this.threads.get(threadId)

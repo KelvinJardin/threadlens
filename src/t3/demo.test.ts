@@ -20,6 +20,15 @@ describe('DemoMachine', () => {
     demo.stop()
   })
 
+  it('moves a thread between Chats and Pinned without touching the network', async () => {
+    const demo = new DemoMachine(net, () => {})
+    await demo.setPinned('o1', true)
+    expect(demo.isPinned('o1')).toBe(true)
+    expect(demo.pinned().some(t => t.id === 'o1')).toBe(true)
+    await demo.setPinned('o1', false)
+    expect(demo.others().some(t => t.id === 'o1')).toBe(true)
+  })
+
   it('reports changing activity on the running thread', async () => {
     const demo = new DemoMachine(net, () => {})
     demo.start()

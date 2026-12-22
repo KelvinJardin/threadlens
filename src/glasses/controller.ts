@@ -92,6 +92,7 @@ const ARM_MS = 6_000
 const MENU_ALLOW = 12
 const MENU_DENY = 13
 const MENU_OPEN_ALERT = 14
+const MENU_PIN = 19
 const IMAGE_NAME = 'image'
 
 /** A picture on a page: a PNG for the glasses' image container. */
@@ -1035,7 +1036,7 @@ export class GlassesController {
       { slot: 'body', x: 0, y: rowY(1), w: TEXT_W, h: rowsH(rows), text: loading ? 'Loading…' : bottomAnchor(view.lines, rows) || 'No messages yet.', brightness: MID },
       ...this.barBoxes(bar, rowY(1), rowsH(rows)),
       { slot: 'status', x: 0, y: rowY(1 + rows), w: FULL_W, h: rowsH(1), text: fitWidth(status.text, FULL_W - 4), brightness: status.brightness },
-    ], fitMenu([...this.voiceMenu(), ...this.alertMenu(), ...this.undoMenu(), ...threadActionItems(busy)], this.quickMenu()))
+    ], fitMenu([...this.voiceMenu(), ...this.alertMenu(), ...this.undoMenu(), ...this.pinMenu(), ...threadActionItems(busy)], this.quickMenu()))
   }
 
   // --- answering ---------------------------------------------------------------------------
@@ -1406,6 +1407,28 @@ export class GlassesController {
     }
   }
 
+  /** Pin or unpin the open thread, so it shows on (or leaves) the Pinned list. */
+  private pinMenu(): Array<[number, string]> {
+    if (!this.current || this.recorder.busy || this.hold) return []
+    const machine = this.machineOf(this.current)
+    if (!machine?.canOperateTasks) return []
+    const pinned = machine.isPinned(this.current.id)
+    return [[MENU_PIN, pinned ? 'Unpin thread' : 'Pin thread']]
+  }
+
+  private async togglePin() {
+    const thread = this.current
+    const machine = thread && this.machineOf(thread)
+    if (!thread || !machine) return
+    const pin = !machine.isPinned(thread.id)
+    try {
+      await machine.setPinned(thread.id, pin)
+      await this.showNotice(pin ? '● Pinned' : 'Unpinned', 2500)
+    } catch (error) {
+      await this.showNotice(error, 6000)
+    }
+  }
+
   private async sendQuick(text: string) {
     const thread = this.current
     const machine = thread && this.machineOf(thread)
@@ -1711,6 +1734,8 @@ export class GlassesController {
       } else if (item === MENU_SNOOZE) {
         const thread = this.actionThread()
         if (thread) void this.snoozeThread(thread)
+      } else if (item === MENU_PIN) {
+        void this.togglePin()
       } else if (item === MENU_STOP) {
         const thread = this.actionThread()
         if (thread) void this.stopThread(thread)

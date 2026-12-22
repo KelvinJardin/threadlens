@@ -10,7 +10,7 @@ import { launchThread, type LaunchInput } from './launch'
 import { isBusy, isGlassesThread, isOtherThread, toPinned } from './pinned'
 import { closeRpc, rpc, warmRpc } from './rpc'
 import { parseServerConfig, type ServerConfig } from './serverConfig'
-import { respondToRequest, sendTextMessage, sendVoiceMessage, type RequestResponse } from './send'
+import { setThreadPinned, respondToRequest, sendTextMessage, sendVoiceMessage, type RequestResponse } from './send'
 import { reachable, routeName, type Routes } from './routes'
 import { sessionExpired, type Session } from './session'
 import { applyShellItem, emptyShell, type ShellItem, type ShellState } from './shellStore'
@@ -394,6 +394,14 @@ export class Machine {
 
   respond(threadId: string, requestId: string, response: RequestResponse) {
     return this.guard(() => respondToRequest(this.net, this.session, threadId, requestId, response))
+  }
+
+  isPinned(threadId: string): boolean {
+    return Boolean(this.shell.threads.get(threadId)?.pinnedAt)
+  }
+
+  setPinned(threadId: string, pinned: boolean) {
+    return this.guard(() => setThreadPinned(this.net, this.session, threadId, pinned))
   }
 
   sendText(thread: { id: string; status: ThreadStatus }, text: string) {
