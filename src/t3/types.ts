@@ -7,6 +7,7 @@ export interface ThreadShell {
   projectId: string
   title: string
   status: ThreadStatus
+  latestRunId?: string | null
   pinnedAt?: string | null
   pinOrderKey?: string | null
   createdAt: string

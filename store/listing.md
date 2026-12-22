@@ -59,9 +59,9 @@ An independent client; not affiliated with T3 Tools or Even Realities.
 
 **Connections** — Traffic to a paired T3 Connect address passes through the managed tunnel.
 
-## Release notes (0.3.9)
+## Release notes (0.4.0)
 
-Fixes: Allow, Deny and Run now always act on the item you highlighted, even if the list changes while the menu is open. Your threads stay in view when a machine is offline. Help is up to date with the new cards and project headings.
+New: when a thread finishes, send the next message T3 suggests from the glasses menu. Turn on Suggest next prompt in T3 under Settings, Labs. Fixes: a swipe the glasses report twice now moves one step. Help has a swipe check.
 
 ## Reviewer notes
 

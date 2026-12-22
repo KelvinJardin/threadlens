@@ -1,5 +1,7 @@
+import { useSyncExternalStore } from 'react'
 import { IcGuideChevronSmallDrillIn } from 'even-toolkit/web/icons/svg-icons'
 import { MARK } from '../../glasses/screens'
+import { swipes } from '../../glasses/swipes'
 import { REPO_URL, Section } from '../ui'
 
 const GESTURES: Array<[gesture: string, does: string]> = [
@@ -42,6 +44,24 @@ function Facts({ items }: { items: Array<[string, string]> }) {
   )
 }
 
+/** Shows how the glasses report swipes, to tell a repeat from a second swipe. */
+function SwipeCheck() {
+  const reports = useSyncExternalStore(swipes.subscribe, () => swipes.reports)
+  return (
+    <Section label="Swipe check" note="The glasses can report one swipe twice. Thread Lens ignores a repeat, so one swipe moves one step. If a swipe you meant shows as a repeat, tell us on GitHub.">
+      <ul className="m-0 list-none bg-surface p-0 py-2">
+        {reports.length === 0 && <li className="px-4 py-2 text-[15px] tracking-[-0.15px]">Swipe on the glasses to see it here.</li>}
+        {reports.map(r => (
+          <li key={r.id} className="flex justify-between gap-4 px-4 py-2 text-[15px] tracking-[-0.15px]">
+            <span>{r.way === 'up' ? 'Up' : 'Down'}{r.repeat ? ' · repeat' : ''}</span>
+            <span className="text-text-dim">{r.gap === null ? 'first' : r.gap < 10_000 ? `${r.gap} ms later` : 'over 10 s later'}</span>
+          </li>
+        ))}
+      </ul>
+    </Section>
+  )
+}
+
 /** The basics, without leaving the app: the Even app closes us when you swipe back from a website. */
 export function HelpTab() {
   return (
@@ -59,6 +79,7 @@ export function HelpTab() {
         </dl>
       </Section>
       <Section label="If something is wrong"><Facts items={PROBLEMS} /></Section>
+      <SwipeCheck />
       <Section label="More" note="GitHub opens in place of Thread Lens. Swiping back from it closes the app.">
         <a href={REPO_URL} target="_blank" rel="noreferrer" className="flex items-center justify-between gap-4 bg-surface p-4 text-[15px] tracking-[-0.15px] text-text no-underline">
           Full guide and support on GitHub

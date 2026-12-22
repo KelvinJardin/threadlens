@@ -15,6 +15,7 @@ import { reachable, routeName, type Routes } from './routes'
 import { sessionExpired, type Session } from './session'
 import { applyShellItem, emptyShell, type ShellItem, type ShellState } from './shellStore'
 import { openStream, type StreamHandle } from './stream'
+import type { Suggestion } from './suggestion'
 import { transcribe, TranscribeError } from './transcribe'
 import {
   settleThread as settleThreadCommand, snoozeThread as snoozeThreadCommand, stopThread as stopThreadCommand,
@@ -327,6 +328,29 @@ export class Machine {
     const restart = () => { reader.close(); reader = this.subscribeThread(threadId, onLive) }
     const entry = { restart, close: () => reader.close() }
     this.readers.add(entry)
+    return { close: () => { this.readers.delete(entry); entry.close() } }
+  }
+
+  /** T3's suggested next message for a thread, as it changes. Quiet when the server has them off. */
+  openSuggestion(threadId: string, onChange: (suggestion: Suggestion | null) => void): OpenThread {
+    let closed = false
+    let handle: StreamHandle | null = null
+    const connect = () => {
+      handle = openStream<Suggestion | null>({
+        net: this.net,
+        session: this.session,
+        tag: 'orchestration.subscribePromptSuggestion',
+        payload: () => ({ threadId }),
+        onItem: onChange,
+        onAuthLost: () => this.rejected(),
+      })
+    }
+    const entry = {
+      restart: () => { if (handle) { handle.close(); connect() } },
+      close: () => { closed = true; handle?.close() },
+    }
+    this.readers.add(entry)
+    void this.config().then(config => { if (config.suggestions && !closed) connect() }, () => {})
     return { close: () => { this.readers.delete(entry); entry.close() } }
   }
 

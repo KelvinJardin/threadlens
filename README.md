@@ -18,12 +18,11 @@
 
 Run `npm run check` after `npm ci` to run the same lint, test, build and store checks as [GitHub Actions](https://github.com/astorrer/threadlens/actions/workflows/checks.yml). [Contributor workflow](CONTRIBUTING.md) · [Even Hub releases](docs/RELEASING.md) · [Security reporting](SECURITY.md)
 
-## What’s new in 0.3.9
+## What’s new in 0.4.0
 
-- **Safer approvals from the dashboard.** Allow and Deny stay with the thread you highlighted, even if another starts waiting or the request changes while the menu is open.
-- **Run now runs the task you picked,** even if the list reorders.
-- **Your threads stay in view when a machine is offline,** also when none are pinned.
-- **New screenshots and guides** for the cards, project headings and in-app Help.
+- **Send what T3 suggests.** When a thread finishes, T3’s suggested next message shows in full under it and leads the menu. Turn on **Suggest next prompt** in T3 under Settings → Labs.
+- **One swipe, one step.** If the glasses report a swipe twice, cards and lists no longer skip.
+- **Swipe check** under Help shows what the glasses reported.
 
 [Earlier releases](CHANGELOG.md)
 
@@ -64,6 +63,9 @@ New installs use **Auto** for new threads. Set your preference in **Voice → Pe
 | [Seth Rose · TheSethRose](https://github.com/TheSethRose/t3-g2) | [Settle, undo, snooze and stop](https://github.com/TheSethRose/t3-g2/commit/d672e1a) and their tests |
 | [h3cz](https://github.com/h3cz/t3-g2) | [Reliable voice cancellation, destination capture and controller tests](https://github.com/xrehpicx/t3-g2/pull/5) |
 | [tootster](https://github.com/tootster/t3-g2) | [Markdown table formatting](https://github.com/tootster/t3-g2/commit/865ad20) adapted to the Thread Lens reader |
+| [Nick Schirmer · GlanceCode](https://github.com/sousyllc/glancecode) | [Ignoring repeated swipe reports](https://github.com/sousyllc/glancecode/blob/main/app/src/input.ts), adapted under its MIT license |
+
+The idea of offering T3’s suggested reply on the glasses comes from [t3ven-realities](https://github.com/willgosnold/t3ven-realities). None of its code is used here.
 
 Have a patch in another fork or a G2 to test with? [Join the shared effort](https://github.com/astorrer/threadlens/issues/1). We focus on T3 workflows that benefit from being on the glasses.
 

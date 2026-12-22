@@ -2,6 +2,12 @@
 
 What changed for people using Thread Lens. The newest release is also in the [README](README.md).
 
+## 0.4.0
+
+- **Send what T3 suggests.** When a thread finishes, T3’s suggested next message shows in full under it and leads the menu. Turn on **Suggest next prompt** in T3 under Settings → Labs.
+- **One swipe, one step.** If the glasses report a swipe twice, cards and lists no longer skip.
+- **Swipe check** under Help shows what the glasses reported.
+
 ## 0.3.9
 
 - **Safer approvals from the dashboard.** Allow and Deny stay with the thread you highlighted, even if another starts waiting or the request changes while the menu is open.

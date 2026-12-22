@@ -5,6 +5,7 @@ import type { LimitAccount } from './limits'
 import type { LaunchInput } from './launch'
 import { Machine, type Glance, type OpenThread } from './machine'
 import type { ServerConfig } from './serverConfig'
+import type { Suggestion } from './suggestion'
 import { fromSnapshot } from './shellStore'
 import type { ThreadMessage, ThreadShell, ThreadStatus } from './types'
 
@@ -21,6 +22,7 @@ interface DemoThread {
   /** Activity labels cycled while the thread is "running". */
   steps: string[]
   requests?: PendingRequest[]
+  suggestion?: Suggestion
 }
 
 let nextId = 0
@@ -112,12 +114,13 @@ export class DemoMachine extends Machine {
       }],
     })
     add({
-      shell: thread('d3', 'Release notes for 2.4', 'completed', 'web', 25 * MIN),
+      shell: thread('d3', 'Release notes for 2.4', 'completed', 'web', 25 * MIN, { latestRunId: 'run-d3' }),
       messages: [
         message('user', 'Draft release notes for 2.4 from the merged PRs.', 40 * MIN),
         message('assistant', 'Done. Highlights: search is 3x faster, drafts work offline, and the new share sheet. Full notes are in RELEASE.md.', 25 * MIN),
       ],
       steps: [],
+      suggestion: { runId: 'run-d3', text: 'commit this' },
     })
     add({
       shell: thread('d4', 'Why did CI get slow?', 'completed', 'web', 5 * 60 * MIN),
@@ -277,7 +280,7 @@ export class DemoMachine extends Machine {
   }
   override config(): Promise<ServerConfig> {
     const model = this.showcase ? 'claude-sonnet-5-5' : 'demo-model'
-    return Promise.resolve({ models: [{ instanceId: 'demo', provider: this.showcase ? 'Claude' : 'Demo', slug: model, name: this.showcase ? 'Claude Sonnet 5.5' : 'Demo model' }], defaultModel: { instanceId: 'demo', model }, defaultRuntimeMode: 'full-access' })
+    return Promise.resolve({ models: [{ instanceId: 'demo', provider: this.showcase ? 'Claude' : 'Demo', slug: model, name: this.showcase ? 'Claude Sonnet 5.5' : 'Demo model' }], defaultModel: { instanceId: 'demo', model }, defaultRuntimeMode: 'full-access', suggestions: true })
   }
 
   private changed() { this.onChange() }
@@ -307,6 +310,12 @@ export class DemoMachine extends Machine {
     this.listeners.set(threadId, set)
     queueMicrotask(() => this.emit(threadId))
     return { close: () => set.delete(onLive) }
+  }
+
+  override openSuggestion(threadId: string, onChange: (suggestion: Suggestion | null) => void): OpenThread {
+    let closed = false
+    queueMicrotask(() => { if (!closed) onChange(this.threads.get(threadId)?.suggestion ?? null) })
+    return { close: () => { closed = true } }
   }
 
   /** Demo mode has no server to transcribe on, so voice goes the WAV route (and is discarded). */
@@ -408,6 +417,7 @@ export class DemoMachine extends Machine {
   }
 
   private touch(t: DemoThread, status: ThreadStatus) {
+    if (status === 'running') t.shell = { ...t.shell, latestRunId: `demo-run-${nextId++}` }
     t.shell = { ...t.shell, status, updatedAt: iso(0), activityRunStatus: status === 'running' ? 'running' : null, activityRunStartedAt: status === 'running' ? iso(0) : null }
     this.publish()
     this.changed()

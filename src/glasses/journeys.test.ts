@@ -66,6 +66,11 @@ async function glasses({ demo = true, settings = {} as Partial<NewThreadSettings
     doubleTap: () => send({ sysEvent: { eventType: T.DOUBLE_CLICK_EVENT } }),
     down: () => send({ textEvent: { eventType: T.SCROLL_BOTTOM_EVENT } }),
     up: () => send({ textEvent: { eventType: T.SCROLL_TOP_EVENT } }),
+    /** One swipe reported several times, 60 ms apart. */
+    async burst(times: number, way: 'up' | 'down' = 'down') {
+      for (let i = 0; i < times; i++) { handler({ textEvent: { eventType: way === 'up' ? T.SCROLL_TOP_EVENT : T.SCROLL_BOTTOM_EVENT } } as EvenHubEvent); await wait(60) }
+      await wait(400)
+    },
     press: () => send({ sysEvent: { eventType: T.LONG_PRESS_EVENT } }),
     release: () => send({ sysEvent: { eventType: T.LONG_PRESS_RELEASE_EVENT } }),
     speak: () => send({ audioEvent: { audioPcm: speech() } }),
@@ -654,5 +659,73 @@ describe('talking', () => {
     await g.choose('Done')
     await g.tap()
     expect(respond).toHaveBeenCalledWith('d7', 'r-d7', { answers: { lib: 'Something lighter', charts: ['Line'] } })
+  })
+})
+
+describe('the suggested reply', () => {
+  /** Changes what T3 suggests for the open thread. */
+  const suggest = async (g: Awaited<ReturnType<typeof glasses>>, text: string) => {
+    let tell: (s: { runId: string; text: string } | null) => void = () => {}
+    vi.spyOn(g.demo(), 'openSuggestion').mockImplementation((_, onChange) => { tell = onChange; onChange({ runId: 'run-d3', text }); return { close: () => {} } })
+    await g.open('Release notes')
+    await g.wait(400)
+    return async (next: string | null) => { tell(next === null ? null : { runId: 'run-d3', text: next }); await g.wait(400) }
+  }
+
+  it('shows in full, leads the quick replies, and goes once the thread moves on', async () => {
+    const g = await glasses()
+    const sent = vi.spyOn(g.demo(), 'sendText')
+    await g.open('Release notes')
+    expect(g.text('status')).toContain('next: “commit this”')
+    expect(g.menu().slice(0, 3)).toEqual(['Record hands-free', 'Send: commit this', 'Continue'])
+    await g.pick('Send: commit this')
+    expect(sent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'd3' }), 'commit this')
+    await g.wait(15_000)
+    expect(g.menu().join()).not.toContain('Send:')
+  })
+
+  it('sends nothing when it changed or went while the menu was open', async () => {
+    const g = await glasses()
+    const sent = vi.spyOn(g.demo(), 'sendText')
+    const change = await suggest(g, 'commit this')
+    const first = g.menuItem('Send: commit this')
+    await change('push it')
+    await first()
+    expect(g.text('status')).toContain('Nothing was sent')
+    const second = g.menuItem('Send: push it')
+    await change(null)
+    await second()
+    expect(sent).not.toHaveBeenCalled()
+  })
+
+  it('is left out when it is too long to read before sending', async () => {
+    const g = await glasses()
+    await suggest(g, 'apply the same change to every other package in the repository and then run all of the tests again')
+    expect(g.menu().join()).not.toContain('Send:')
+    expect(g.text('status')).toContain('hold to talk')
+  })
+})
+
+describe('a swipe the glasses report twice', () => {
+  const twice = (g: Awaited<ReturnType<typeof glasses>>) => g.burst(2)
+
+  it('moves one row', async () => {
+    const g = await glasses()
+    const once = await glasses()
+    await once.down()
+    await twice(g)
+    expect(g.text('selected')).toBe(once.text('selected'))
+  })
+
+  it('still scrolls a thread line by line as far as reported', async () => {
+    const g = await glasses()
+    await g.open('Fix flaky checkout')
+    const latest = g.text('body')
+    await g.burst(2, 'up')
+    const both = g.text('body')
+    expect(both).not.toBe(latest)
+    await g.tap()
+    await g.up()
+    expect(g.text('body')).not.toBe(both)
   })
 })
