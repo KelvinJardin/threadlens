@@ -1,8 +1,6 @@
 # <img src="assets/icon.png" width="24" alt=""> Thread Lens
 
-**T3 Code on Even Realities G2 glasses.** Follow a running task, answer an approval or start a thread by voice. Thread Lens runs in Even Hub on your phone and connects directly to the T3 server you pair.
-
-Built on [T3 Code G2](https://github.com/xrehpicx/t3-g2) by **Raj Sharma**, with [contributions from across the forks](#credits).
+**T3 Code on Even Realities G2 glasses.** Follow a running task, review an approval request or start a thread by voice. Thread Lens runs in Even Hub on your phone and connects directly to the T3 server you pair.
 
 [Field guide](https://github.com/astorrer/threadlens/wiki) · [Setup](#setup) · [Full reference](docs/REFERENCE.md) · [Privacy](PRIVACY.md) · [Contribute](CONTRIBUTING.md)
 

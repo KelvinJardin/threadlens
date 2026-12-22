@@ -5,3 +5,7 @@ dist
 .env.local
 build
 *.local
+
+.env
+.env.*
+!.env.example

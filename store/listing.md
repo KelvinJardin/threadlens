@@ -46,7 +46,6 @@ Thread Lens connects only to T3 Code servers you run yourself (T3 Code is free a
 No server yet? Tap on the first screen to try the demo.
 
 Open source: https://github.com/astorrer/threadlens
-Based on T3 Code G2 by Raj Sharma (https://github.com/xrehpicx/t3-g2).
 An independent client; not affiliated with T3 Tools or Even Realities.
 
 ## Privacy

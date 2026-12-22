@@ -11,4 +11,4 @@ Thread Lens brings [T3 Code](https://github.com/pingdotgg/t3code) to Even Realit
 3. [Check the connection](Connections-and-privacy.md) if a thread stops updating or you need to revoke access.
 4. [Work with us](https://github.com/astorrer/threadlens/issues/1) to share a fix, compare builds or report a G2 test.
 
-Based on [T3 Code G2](https://github.com/xrehpicx/t3-g2) by Raj Sharma. [Credits and sources](https://github.com/astorrer/threadlens/blob/main/NOTICE) · [Full reference](https://github.com/astorrer/threadlens/blob/main/docs/REFERENCE.md) · [Issue tracker](https://github.com/astorrer/threadlens/issues)
+[Credits and sources](https://github.com/astorrer/threadlens/blob/main/NOTICE) · [Full reference](https://github.com/astorrer/threadlens/blob/main/docs/REFERENCE.md) · [Issue tracker](https://github.com/astorrer/threadlens/issues)
