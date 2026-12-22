@@ -405,6 +405,19 @@ describe('talking', () => {
     expect(g.text('body')).toContain('New thread started')
   })
 
+  it('lets T3 name a thread from the words, but not from a bare recording', async () => {
+    const g = await glasses({ settings: { sendDelay: 0 } })
+    const launch = vi.spyOn(g.demo(), 'launch')
+    const heard = vi.spyOn(g.demo(), 'transcribe').mockResolvedValue('Find out why the nightly backup job\nkeeps failing on the storage server this week')
+    const say = async () => { await g.tap(); await g.press(); await g.speak(); await g.release(); await g.wait(3_000) }
+    await say()
+    expect(launch.mock.calls[0][0]).toMatchObject({ autoTitle: true, title: 'Find out why the nightly backup job keeps failing on the…' })
+    await g.doubleTap()
+    heard.mockResolvedValue(null)
+    await say()
+    expect(launch.mock.calls[1][0]).toMatchObject({ autoTitle: false, title: expect.stringMatching(/^Glasses \w+ \d+/) })
+  })
+
   it('answers a question by voice with the words the server heard', async () => {
     const g = await glasses()
     vi.spyOn(g.demo(), 'transcribe').mockResolvedValue('Something lighter')

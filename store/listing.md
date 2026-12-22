@@ -62,7 +62,7 @@ An independent client; not affiliated with T3 Tools or Even Realities.
 
 ## Release notes (0.3.1)
 
-Add a machine's T3 Connect address from the phone without looking it up. Pairing is clearer, with a copyable command and useful errors when a machine can't be reached. Tidier phone screens and a new icon.
+Add a machine's T3 Connect address from the phone without looking it up. Pairing is clearer, with a copyable command and useful errors when a machine can't be reached. Threads started by voice are named from what you said. Tidier phone screens and a new icon.
 
 ## Reviewer notes
 

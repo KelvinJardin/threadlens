@@ -20,6 +20,7 @@ Run `npm run check` after `npm ci` to run the same lint, test, build and store c
 
 - **Add T3 Connect without hunting for the address.** Once a machine is paired over Tailscale, Machines offers its T3 Connect address as a fallback.
 - **Clearer pairing.** Copy the command, and see what to check when a machine can’t be reached.
+- **Threads get real names.** T3 names threads you start by voice from what you said, instead of “Glasses” and the time.
 - **Tidier phone screens and a new icon.**
 
 ## New in 0.3.0

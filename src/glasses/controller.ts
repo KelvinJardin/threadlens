@@ -121,6 +121,13 @@ type VoiceTarget =
    */
   | { kind: 'new'; machineId: string | undefined; forPage: boolean; updates: PageUpdates; settings: NewThreadSettings; project: string; session: number }
 
+/** At most `max` characters, cut at a word where there is one. */
+function shorten(text: string, max: number): string {
+  if (text.length <= max) return text
+  const cut = text.slice(0, max)
+  return `${(cut.includes(' ') ? cut.slice(0, cut.lastIndexOf(' ')) : cut).trimEnd()}…`
+}
+
 /** Chat reads bottom-up: a short conversation sits just above the live line, not under the title. */
 const bottomAnchor = (lines: string[], rows: number) =>
   lines.length ? [...Array(Math.max(0, rows - lines.length)).fill(''), ...lines].join('\n') : ''
@@ -1647,10 +1654,12 @@ export class GlassesController {
     // Only what was captured when the recording stopped: the phone may have changed project or machine since.
     const { forPage, updates, settings, project } = target
     const stamp = new Date().toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
-    const title = forPage ? `Glasses page ${stamp}` : `Glasses ${stamp}`
+    // Words name the thread. A recording cannot: its text is our transcription prompt, so it keeps the time.
+    const words = 'text' in voice ? voice.text.replace(/\s+/g, ' ').trim() : ''
+    const title = forPage ? (words ? `Glasses page: ${shorten(words, 40)}` : `Glasses page ${stamp}`) : words ? shorten(words, 60) : `Glasses ${stamp}`
     const said = 'text' in voice ? spokenText(voice.text, settings) : voiceText(settings)
     const threadId = await machine.launch({
-      settings, title, text: forPage ? `${pagePrompt(updates)}\n\n${said}` : said,
+      settings, title, autoTitle: !forPage && words !== '', text: forPage ? `${pagePrompt(updates)}\n\n${said}` : said,
       ...('wav' in voice ? { attachment: { name: `voice-${Date.now()}.wav`, mimeType: 'audio/wav', bytes: voice.wav } } : {}),
     })
     // `sending` stays set until the screen is settled, so the phone cannot open a thread in between. Even so,
@@ -1658,7 +1667,7 @@ export class GlassesController {
     const stillComposing = () => this.screen === 'compose' && this.composeSession === target.session
     if (forPage) {
       const id = threadPageId(machine.id, threadId)
-      const page: ThreadPage = { id, machineId: machine.id, threadId, title: 'New page', updates }
+      const page: ThreadPage = { id, machineId: machine.id, threadId, title: words ? shorten(words, 24) : 'New page', updates }
       // The page lists are read fresh: they may have changed during the launch, and are not launch settings.
       const current = this.fleet.state.settings
       await this.fleet.updateSettings({
