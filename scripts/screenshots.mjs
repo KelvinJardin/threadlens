@@ -1,6 +1,6 @@
 // Retakes every glasses screenshot in the README and the store listing from sample threads.
 // Look at the results before committing them: `npm run test:simulator` compares against some of these.
-import { copyFile, writeFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { setTimeout as delay } from 'node:timers/promises'
 import { PNG } from 'pngjs'
 import { openSimulator } from './simulatorSession.mjs'
@@ -15,6 +15,7 @@ const TOURS = {
   'pinned#compose': [['click', 'compose']],
   'pinned#thread': [[...down(3), 'click', 'thread']],
   'pinned#table': [[...down(5), 'click', 'table']],
+  'pinned#suggestion': [[...down(4), 'click', 'suggestion']],
   'pinned#question': [[...down(2), 'click', 'click', 'question'], ['click', 'down', 'click', 'down', 'click', 'multi-select'], [...down(2), 'click', 'answered']],
   dashboard: [['dashboard']],
   usage: [['usage'], ['click', 'usage-accounts']],
@@ -23,8 +24,8 @@ const TOURS = {
 }
 const STORE = {
   '1-list': 'list', '2-live-thread': 'thread', '3-question': 'question', '4-multi-select': 'multi-select', '5-answered': 'answered',
-  '6-dashboard': 'dashboard', '7-usage': 'usage', '8-thread-page': 'page', '10-usage-accounts': 'usage-accounts', '11-tasks': 'tasks',
-  '12-thread-actions': 'menu', '13-table': 'table', '14-new-thread': 'compose',
+  '6-dashboard': 'dashboard', '7-usage': 'usage', '8-thread-page': 'page', '9-usage-accounts': 'usage-accounts', '10-tasks': 'tasks',
+  '11-thread-actions': 'menu', '12-table': 'table', '13-new-thread': 'compose', '14-suggested-reply': 'suggestion',
 }
 
 for (const [tour, stops] of Object.entries(TOURS)) {
@@ -42,4 +43,16 @@ for (const [tour, stops] of Object.entries(TOURS)) {
     await sim.close()
   }
 }
-for (const [store, name] of Object.entries(STORE)) await copyFile(`assets/screenshots/${name}.png`, `store/screenshots/${store}.png`)
+/** As the simulator exports it: every lit pixel pure green, its brightness in the alpha channel. */
+function transparent(png) {
+  for (let i = 0; i < png.data.length; i += 4) {
+    png.data[i + 3] = png.data[i + 1]
+    png.data[i + 1] = 255
+  }
+  return png
+}
+// The README keeps the black background, which reads on any page. The store gets transparent ones.
+for (const [store, name] of Object.entries(STORE)) {
+  const png = PNG.sync.read(await readFile(`assets/screenshots/${name}.png`))
+  await writeFile(`store/screenshots/${store}.png`, PNG.sync.write(transparent(png)))
+}

@@ -1987,6 +1987,7 @@ export class GlassesController {
       // paused, ignore them so the recording survives a stack of notifications.
       if (this.recorder.recording || (this.recorder.busy && !this.recorder.paused)) void this.pauseRecording()
       else if (this.recorder.paused) return
+      else if (this.screen === 'status') void this.bridge.shutDownPageContainer(1) // nothing to go back to
       else if (this.screen === 'answer') void this.closeAnswer()
       else if (this.screen === 'thread') void this.closeThread()
       else if (this.screen === 'compose') { this.screen = 'list'; void this.renderList() }

@@ -41,9 +41,9 @@ The app's page in the Even Realities app holds everything the glasses don't. Its
 |---|---|---|---|---|
 | Turn pages on or off, pick the page to open on, make pages from a description, set how each updates | Density, scroll by lines or whole screens, the clock, what the list shows beside each title, whether threads are grouped by project, and whether per-model limits (like Fable) show on Usage | What to be alerted about, the limit warning level, the daily budget | Time to cancel a voice message, quick replies, voice instructions, defaults for new threads | Paired machines, connection test, pairing; tap a machine to turn it off (its threads, stats and alerts are hidden, it stays paired) or remove it |
 
-| Pages | Display | Alerts | Voice |
-|---|---|---|---|
-| ![Pages](../assets/screenshots/phone-pages.png) | ![Display](../assets/screenshots/phone-display.png) | ![Alerts](../assets/screenshots/phone-alerts.png) | ![Voice](../assets/screenshots/phone-voice.png) |
+<table>
+  <tr><td width="25%"><b>Pages</b><br><img src="../assets/screenshots/phone-pages.png" width="100%" alt="Pages"></td><td width="25%"><b>Display</b><br><img src="../assets/screenshots/phone-display.png" width="100%" alt="Display"></td><td width="25%"><b>Alerts</b><br><img src="../assets/screenshots/phone-alerts.png" width="100%" alt="Alerts"></td><td width="25%"><b>Voice</b><br><img src="../assets/screenshots/phone-voice.png" width="100%" alt="Voice"></td></tr>
+</table>
 
 **Try it without a server:** tap on the glasses' first screen, or "Try the demo" on the phone.
 

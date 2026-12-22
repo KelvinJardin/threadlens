@@ -8,9 +8,9 @@
 
 **Tags (max 5):** coding, agents, developer, voice, T3 Code
 
-**Cover image (576×288):** `store/screenshots/2-live-thread.png`
+**Cover image (576×288):** `store/cover.png`, greyscale: the store rejects colour here
 
-**Screenshots (576×288, from the simulator):**
+**Screenshots (576×288, from the simulator, transparent background):**
 1. `1-list.png`: your threads with live status, pinned ones first
 2. `2-live-thread.png`: a thread working, with the live activity line
 3. `3-question.png`: answering an agent's question
@@ -19,11 +19,12 @@
 6. `6-dashboard.png`: the dashboard, a card for what needs you and one for each machine
 7. `7-usage.png`: usage across all your Claude and Codex accounts: how many are free, what resets first
 8. `8-thread-page.png`: a page a thread made, with a chart, kept up to date
-9. `10-usage-accounts.png`: each account's limits and when it comes back
-10. `11-tasks.png`: scheduled tasks, run or pause from the glasses
-11. `12-thread-actions.png` — settle, snooze or unpin a thread
-12. `13-table.png` — a reply with a table
-13. `14-new-thread.png` — choose a project for a new thread
+9. `9-usage-accounts.png`: each account's limits and when it comes back
+10. `10-tasks.png`: scheduled tasks, run or pause from the glasses
+11. `11-thread-actions.png`: settle, snooze or unpin a thread
+12. `12-table.png`: a reply with a table
+13. `13-new-thread.png`: choose a project for a new thread
+14. `14-suggested-reply.png`: the next message T3 suggests, ready to send
 
 **Icon (24×24, monochrome):** `store/icon.png`
 
@@ -38,7 +39,7 @@ Thread Lens shows your T3 Code threads live: which agents are working, what each
 - Dashboard cards to swipe: what needs you (allow or deny an approval from there), then each machine with its threads, load, spend and limits
 - Your own pages: tell a thread what to show and it builds the page, charts too, and keeps it fresh
 - Short alerts when a thread needs you, finishes or fails, or a limit runs low; a daily spend budget. All optional
-- Speak answers to questions and tap to review approvals; quick replies from the menu
+- Speak answers to questions and tap to review approvals; quick replies from the menu, and T3's own suggested next message
 - Start a new thread by voice with the defaults you set on your phone
 - Pin, settle, snooze or stop a thread from the glasses menu; list threads by project if you like
 
@@ -57,12 +58,16 @@ An independent client; not affiliated with T3 Tools or Even Realities.
 
 **Data collection:** AI technology used. Your messages and voice recordings are sent to your own T3 Code server, where your AI coding agent processes them.
 
-**Connections** — Traffic to a paired T3 Connect address passes through the managed tunnel.
+**Connections:** Traffic to a paired T3 Connect address passes through the managed tunnel.
 
-## Release notes (0.4.0)
+## Release notes (1.0.0)
 
-New: when a thread finishes, send the next message T3 suggests from the glasses menu. Turn on Suggest next prompt in T3 under Settings, Labs. Fixes: a swipe the glasses report twice now moves one step. Help has a swipe check.
+First public release. Follow your T3 Code threads, answer questions and approvals, and send voice replies from your glasses. Swipe a dashboard of your machines, check usage limits, pin or settle threads, and send the next message T3 suggests. Try the demo with no server.
 
 ## Reviewer notes
 
-The app needs a T3 Code server to connect to. To review without one, tap on the first screen ("Tap to try the demo"). The demo has sample threads, including one that is working live, one waiting for approval, and one asking two questions. Everything works with the glasses and ring alone: swipe to move, tap to open or choose, hold to record, double tap to go back. Double tap on the list exits.
+No server is needed to review. On the first screen, tap ("Tap to try the demo"). The demo has sample threads: one working live, one waiting for approval, one asking two questions, and one with a suggested reply. It makes no network requests.
+
+- Controls: swipe to move, tap to open or choose, hold to record, tap then hold for the menu, double tap to go back. Double tap on the first page opens the system exit dialog. So does a double tap on the setup and offline screens.
+- Network: people run T3 Code on their own computers, so each has a different address. Tailscale addresses end in ts.net and T3 Connect addresses end in t3coderelay.com, which is why the whitelist has a wildcard for each. The app only contacts addresses the user pairs. We run no server.
+- The phone page has one outside link, to the project on GitHub, under Help. It opens in the browser only when tapped, and the app never requests it.
