@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
@@ -71,7 +72,11 @@ try {
   await gesture('click')
   await checkScreen('question')
 } finally {
-  sim.kill()
+  if (sim.exitCode === null && sim.signalCode === null) {
+    const exited = once(sim, 'exit')
+    sim.kill()
+    await exited
+  }
   await server.close()
-  await rm(home, { recursive: true, force: true })
+  await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
 }
