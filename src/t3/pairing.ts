@@ -1,3 +1,17 @@
+export interface PairPermissions {
+  readOnly?: boolean
+  diagnostics?: boolean
+  providers?: boolean
+}
+
+export function pairingScopes(options: PairPermissions = {}) {
+  const scopes = ['orchestration:read']
+  if (!options.readOnly) scopes.push('orchestration:operate')
+  if (options.diagnostics) scopes.push('diagnostics:read')
+  if (options.providers && !options.readOnly) scopes.push('providers:manage')
+  return scopes
+}
+
 export interface PairingTarget {
   origin: string
   credential: string

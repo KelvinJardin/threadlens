@@ -88,7 +88,7 @@ export function App({ fleet }: { fleet: Fleet }) {
         {toast && (
           <div role="status" className={`fixed inset-x-3 bottom-4 z-50 mx-auto max-w-xl px-4 py-3 text-[15px] shadow-lg ${toast.ok ? 'bg-accent text-text-highlight' : 'bg-negative text-text-highlight'}`}>{toast.text}</div>
         )}
-        {state.notice && <p className="mt-4 bg-negative-alpha px-4 py-3 text-[13px] text-negative">{state.notice}</p>}
+        {state.notice && <p className="mt-4 whitespace-pre-line break-words select-text bg-negative-alpha px-4 py-3 text-[13px] text-negative">{state.notice}</p>}
 
         {tab === 'threads' && <ThreadsTab fleet={fleet} state={state} onToast={setToast} />}
         {tab === 'pages' && <PagesTab fleet={fleet} state={state} onToast={setToast} />}

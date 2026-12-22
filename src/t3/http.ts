@@ -1,5 +1,5 @@
 import type { Net } from '../net'
-import type { PairingTarget } from './pairing'
+import { pairingScopes, type PairPermissions, type PairingTarget } from './pairing'
 import type { Session } from './session'
 import type { ShellSnapshot, ThreadBounded } from './types'
 
@@ -25,12 +25,13 @@ async function json<T>(response: Response): Promise<T> {
 }
 
 /** Exchange a one-time pairing credential for a long-lived bearer session. */
-export async function exchangePairing(net: Net, target: PairingTarget, label: string): Promise<Session> {
+export async function exchangePairing(net: Net, target: PairingTarget, label: string, permissions?: PairPermissions): Promise<Session> {
   const body = new URLSearchParams({
     grant_type: 'urn:ietf:params:oauth:grant-type:token-exchange',
     subject_token: target.credential,
     subject_token_type: 'urn:t3:params:oauth:token-type:environment-bootstrap',
     requested_token_type: 'urn:ietf:params:oauth:token-type:access_token',
+    scope: pairingScopes(permissions).join(' '),
     client_label: label,
     client_device_type: 'mobile',
   })
@@ -45,6 +46,18 @@ export async function exchangePairing(net: Net, target: PairingTarget, label: st
     expiresAt: Date.now() + result.expires_in * 1000,
     scope: result.scope,
   }
+}
+
+// The server identifies our own session but forbids revoking it with its own token.
+export async function sessionIdForRemoval(net: Net, session: Session): Promise<string | undefined> {
+  try {
+    const response = await net.fetch(session.origin + '/api/auth/session', {
+      headers: headers(session), signal: AbortSignal.timeout(5000), redirect: 'error',
+    })
+    if (!response.ok) return
+    const { authenticated, sessionId } = await response.json()
+    if (authenticated === true && typeof sessionId === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(sessionId) && sessionId !== session.accessToken) return sessionId
+  } catch { /* older servers and offline machines can use the session list */ }
 }
 
 export async function fetchShell(net: Net, session: Session): Promise<ShellSnapshot> {

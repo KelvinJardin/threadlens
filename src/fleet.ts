@@ -2,12 +2,13 @@ import type { Net } from './net'
 import { DEFAULT_SETTINGS, loadSettings, normalizePages, pagePrompt, saveSettings, UPDATE_RULE, threadPageId, type NewThreadSettings, type Page, type PageUpdates, type ThreadPage } from './settings'
 import { CANDIDATE_ORIGINS } from './config'
 import { diagnose, type DiagStep } from './t3/diagnose'
-import { exchangePairing, fetchDescriptor, type Descriptor } from './t3/http'
+import { exchangePairing, fetchDescriptor, sessionIdForRemoval, type Descriptor } from './t3/http'
 import { canOperate } from './t3/launch'
 import { askingFirst } from './t3/pinned'
 import { DEMO_ID, DEMO_PAGE_THREAD, DemoMachine } from './t3/demo'
 import { Machine, type LinkState, type MachineRecord } from './t3/machine'
-import { parsePairing } from './t3/pairing'
+import { parsePairing, type PairPermissions } from './t3/pairing'
+import { pairRoutes, routeName } from './t3/routes'
 import { sessionExpired, type Store } from './t3/session'
 import type { PinnedThread } from './t3/types'
 import { WIDGET_KEY_STORAGE } from './bridge/widget'
@@ -16,6 +17,8 @@ export interface MachineView {
   id: string
   label: string
   host: string
+  route?: string
+  automatic?: boolean
   link: LinkState
   error: string | null
   canOperate: boolean
@@ -95,6 +98,13 @@ export class Fleet {
     const settings = await loadSettings(this.store)
     let records: MachineRecord[] = []
     try { records = JSON.parse((await this.store.get(MACHINES_KEY)) ?? '[]') } catch { records = [] }
+    for (const record of records) {
+      if (record.alternate && sessionExpired(record.alternate)) delete record.alternate
+      if (record.alternate && sessionExpired(record.session)) {
+        record.session = record.alternate
+        delete record.alternate
+      }
+    }
     const expired = records.filter(r => sessionExpired(r.session))
     records = records.filter(r => !sessionExpired(r.session))
     const defaultMachineId = await this.store.get(DEFAULT_KEY)
@@ -142,7 +152,9 @@ export class Fleet {
 
   private attach(record: MachineRecord) {
     this.machines.get(record.id)?.stop()
-    const machine = new Machine(this.net, record, () => this.recompute(), id => void this.authLost(id))
+    const machine = new Machine(this.net, record, () => this.recompute(), id => {
+      if (this.machines.get(id) === machine) void this.authLost(id)
+    }, () => { void this.persist(); this.recompute(true) })
     this.machines.set(record.id, machine)
     machine.start()
   }
@@ -169,13 +181,22 @@ export class Fleet {
 
   get demoActive() { return this.machines.has(DEMO_ID) }
 
-  async pair(host: string, code: string) {
+  async pair(host: string, code: string, permissions?: PairPermissions) {
     const target = parsePairing(host, code)
     const descriptor = await fetchDescriptor(this.net, target.origin)
-    const session = await exchangePairing(this.net, target, this.clientLabel)
-    const record: MachineRecord = { id: descriptor.environmentId, label: descriptor.label, session }
+    const session = await exchangePairing(this.net, target, this.clientLabel, permissions)
+    const id = descriptor.environmentId
+    const previous = this.machines.get(id)?.record ?? this.offRecords.get(id)
+    const record: MachineRecord = { id, label: descriptor.label, ...pairRoutes(session, previous) }
     this.offRecords.delete(record.id)
     this.attach(record)
+    // Cache the non-secret ID while online so unpairing also works offline.
+    void sessionIdForRemoval(this.net, session).then(sessionId => {
+      const current = this.machines.get(id)?.record ?? this.offRecords.get(id)
+      if (!sessionId || (current?.session !== session && current?.alternate !== session)) return
+      session.sessionId = sessionId
+      return this.persist()
+    }).catch(() => {})
     if (!this.state.defaultMachineId || this.state.defaultMachineId === DEMO_ID) this.state = { ...this.state, defaultMachineId: record.id }
     this.state = { ...this.state, notice: null }
     await this.persist()
@@ -198,6 +219,17 @@ export class Fleet {
   }
 
   async remove(id: string) {
+    const record = this.machines.get(id)?.record ?? this.offRecords.get(id)
+    if (record && id !== DEMO_ID) {
+      const sessions = record.alternate ? [record.session, record.alternate] : [record.session]
+      const commands = sessions.map(s => s.sessionId ? 't3 auth session revoke ' + s.sessionId : null)
+      if (commands.includes(null)) commands.push('t3 auth session list')
+      this.state = { ...this.state, notice: [
+        'Removed from this phone. Revoke access on ' + record.label + ' using the commands below.',
+        ...commands.filter(Boolean),
+        ...(commands.includes(null) ? ['Find any remaining Thread Lens sessions and run t3 auth session revoke <session-id> for each.'] : []),
+      ].join('\n') }
+    }
     if (id === DEMO_ID) await this.store.remove(DEMO_KEY)
     this.machines.get(id)?.stop()
     this.machines.delete(id)
@@ -342,6 +374,7 @@ export class Fleet {
         others,
         machines: machines.map(m => ({
           id: m.id, label: m.record.label, host: new URL(m.session.origin).host, link: m.link, error: m.error,
+          route: routeName(m.session.origin), automatic: !!m.record.alternate,
           canOperate: canOperate(m.session), threadCount: m.pinned().length, off: false,
         })),
         offMachines: [...this.offRecords.values()].map(r => ({

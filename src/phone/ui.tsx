@@ -8,6 +8,7 @@ import { DEFAULT_SERVER } from '../config'
 import type { Fleet } from '../fleet'
 import { clock, markFor, MARK } from '../glasses/screens'
 import type { DiagStep } from '../t3/diagnose'
+import { pairingScopes, type PairPermissions } from '../t3/pairing'
 import type { PinnedThread } from '../t3/types'
 
 /** Built at run time: the bundle must hold no literal URL the store's network-whitelist scan could flag. */
@@ -111,6 +112,8 @@ export function Diagnostics({ steps }: { steps: DiagStep[] | 'running' }) {
 export function PairForm({ fleet, origin, label }: { fleet: Fleet; origin?: string; label?: string }) {
   const [host, setHost] = useState(origin ?? DEFAULT_SERVER)
   const [code, setCode] = useState('')
+  const [permissions, setPermissions] = useState<PairPermissions>({})
+  const command = 't3 auth pairing create' + pairingScopes(permissions).map(scope => ' --scope ' + scope).join('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const submit = async (event: React.FormEvent) => {
@@ -118,7 +121,9 @@ export function PairForm({ fleet, origin, label }: { fleet: Fleet; origin?: stri
     setBusy(true)
     setError('')
     try {
-      await fleet.pair(host, code)
+      await fleet.pair(host, code, permissions)
+      setPermissions({})
+      if (!origin) setHost('')
       setCode('')
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not connect.')
@@ -134,6 +139,14 @@ export function PairForm({ fleet, origin, label }: { fleet: Fleet; origin?: stri
           <span className="text-[13px] text-text-dim truncate">{origin && new URL(origin).host}</span>
         </div>
       )}
+      <details className="text-[13px]">
+        <summary>Pairing permissions · {permissions.readOnly ? 'Read only' : 'Read and operate'}{permissions.diagnostics || permissions.providers ? ' + extras' : ''}</summary>
+        <Row label="Read only"><Toggle label="Read only" checked={!!permissions.readOnly} onChange={readOnly => setPermissions({ ...permissions, readOnly, providers: false })} /></Row>
+        <Row label="Usage and diagnostics"><Toggle label="Usage and diagnostics" checked={!!permissions.diagnostics} onChange={diagnostics => setPermissions({ ...permissions, diagnostics })} /></Row>
+        {!permissions.readOnly && <Row label="Manage providers" hint="Allows spending reset credits"><Toggle label="Manage providers" checked={!!permissions.providers} onChange={providers => setPermissions({ ...permissions, providers })} /></Row>}
+      </details>
+      <p className="text-[13px] text-text-dim">Get a code on the machine running T3</p>
+      <code className="block text-[13px] break-words select-text">{command}</code>
       {!origin && (
         <Input value={host} onChange={e => setHost(e.target.value)} placeholder="machine.your-tailnet.ts.net or …t3coderelay.com" inputMode="url" autoCapitalize="off" spellCheck={false} aria-label="Server address or pairing link" />
       )}

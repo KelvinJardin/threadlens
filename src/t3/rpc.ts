@@ -46,33 +46,47 @@ class RpcConnection {
   private pending = new Map<string, Pending>()
   private idle: ReturnType<typeof setTimeout> | undefined
   private next = 0
+  private disposed = false
 
   constructor(private readonly net: Net, private readonly session: Session) {}
+
+  dispose() {
+    this.disposed = true
+    clearTimeout(this.idle)
+    const socket = this.socket
+    if (socket) {
+      this.dropped(socket)
+      socket.close()
+    }
+  }
 
   warm() { void this.open().catch(() => {}) }
 
   private open(): Promise<WebSocket> {
-    if (this.socket && this.socket.readyState === WebSocket.OPEN) return Promise.resolve(this.socket)
-    this.opening ??= this.connect().finally(() => { this.opening = null })
+    if (this.opening) return this.opening
+    if (this.socket && this.socket.readyState === this.net.WebSocket.OPEN) return Promise.resolve(this.socket)
+    this.opening = this.connect().finally(() => { this.opening = null })
     return this.opening
   }
 
   private async connect(): Promise<WebSocket> {
     const ticket = await mintSocketTicket(this.net, this.session)
+    if (this.disposed) throw new Error('Disconnected')
     const query = new URLSearchParams({
       clientSurface: 'mobile', clientDeviceType: 'mobile', connectionMethod: 'direct',
       orchestrationProtocol: '2', wsTicket: ticket,
     })
     const socket = new this.net.WebSocket(`${this.session.origin.replace(/^http/, 'ws')}/ws?${query}`)
+    this.socket = socket
     await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => { try { socket.close() } catch { /* closed */ } reject(new SocketBlockedError(this.session.origin)) }, OPEN_TIMEOUT_MS)
       socket.onopen = () => { clearTimeout(timer); resolve() }
-      socket.onerror = () => { clearTimeout(timer); reject(new SocketBlockedError(this.session.origin)) }
+      socket.onclose = socket.onerror = () => { clearTimeout(timer); reject(new SocketBlockedError(this.session.origin)) }
     })
+    if (this.disposed) throw new Error('Disconnected')
     socket.onmessage = event => this.onFrame(String(event.data))
     socket.onclose = () => this.dropped(socket)
     socket.onerror = () => { /* onclose follows */ }
-    this.socket = socket
     return socket
   }
 
@@ -112,6 +126,7 @@ class RpcConnection {
 
   async call<T>(tag: string, payload: unknown): Promise<T> {
     const socket = await this.open()
+    if (this.disposed) throw new Error('Disconnected')
     const id = `g2-${++this.next}`
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -125,6 +140,12 @@ class RpcConnection {
 }
 
 const connections = new Map<string, RpcConnection>()
+
+export function closeRpc(session: Session) {
+  const key = `${session.origin}|${session.accessToken}`
+  connections.get(key)?.dispose()
+  connections.delete(key)
+}
 
 function connection(net: Net, session: Session): RpcConnection {
   const key = `${session.origin}|${session.accessToken}`

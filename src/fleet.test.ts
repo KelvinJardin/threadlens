@@ -64,6 +64,7 @@ describe('Fleet.setMachineOn', () => {
 
     await fleet.remove('home')
     expect(fleet.state.offMachines).toEqual([])
+    expect(fleet.state.notice).toContain('t3 auth session list')
     expect(await saved(store)).toEqual([])
     expect(fleet.state.phase).toBe('unpaired')
     vi.useRealTimers()

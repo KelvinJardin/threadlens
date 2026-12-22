@@ -1,6 +1,7 @@
 export interface Session {
   origin: string
   accessToken: string
+  sessionId?: string
   expiresAt: number
   scope: string
 }

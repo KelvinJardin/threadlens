@@ -44,6 +44,7 @@ export function openStream<T>(options: StreamOptions<T>): StreamHandle {
     try {
       ticket = await mintSocketTicket(options.net, options.session)
     } catch (error) {
+      if (closed) return
       if (error instanceof Error && error.name === 'AuthError') return options.onAuthLost?.()
       return retry()
     }
@@ -60,6 +61,7 @@ export function openStream<T>(options: StreamOptions<T>): StreamHandle {
       ws.send(JSON.stringify({ _tag: 'Request', id, tag: options.tag, payload: options.payload(), headers: [] }))
     }
     ws.onmessage = event => {
+      if (closed || socket !== ws) return
       let frame: { _tag: string; requestId?: string; values?: T[]; exit?: { _tag: string } }
       try { frame = JSON.parse(String(event.data)) } catch { return }
       if (frame._tag === 'Chunk' && String(frame.requestId) === id) {

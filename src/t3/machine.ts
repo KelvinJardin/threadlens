@@ -8,10 +8,11 @@ import {
 import type { ResetTarget } from './limits'
 import { launchThread, type LaunchInput } from './launch'
 import { isBusy, isGlassesThread, isOtherThread, toPinned } from './pinned'
-import { rpc, warmRpc } from './rpc'
+import { closeRpc, rpc, warmRpc } from './rpc'
 import { parseServerConfig, type ServerConfig } from './serverConfig'
 import { respondToRequest, sendTextMessage, sendVoiceMessage, type RequestResponse } from './send'
-import type { Session } from './session'
+import { reachable, routeName, type Routes } from './routes'
+import { sessionExpired, type Session } from './session'
 import { applyShellItem, emptyShell, type ShellItem, type ShellState } from './shellStore'
 import { openStream, type StreamHandle } from './stream'
 import { transcribe, TranscribeError } from './transcribe'
@@ -19,10 +20,9 @@ import type { PinnedThread, ThreadStatus } from './types'
 import { fetchShell } from './http'
 import { fromSnapshot as shellFromSnapshot } from './shellStore'
 
-export interface MachineRecord {
+export interface MachineRecord extends Routes {
   id: string
   label: string
-  session: Session
   /** Turned off on the phone: stays paired, but is not connected and its threads are hidden. */
   off?: boolean
 }
@@ -73,11 +73,17 @@ export class Machine {
   insights: Insights = emptyInsights()
   private insightAt: Partial<Record<keyof Insights, number>> = {}
 
+  private checking = false
+  private stopped = true
+  private nextCheck = 0
+  private readonly readers = new Set<{ restart(): void; close(): void }>()
+
   constructor(
     private readonly net: Net,
     readonly record: MachineRecord,
     protected readonly onChange: () => void,
     private readonly onAuthLost: (id: string) => void,
+    private readonly onRouteChange: () => void = () => {},
   ) {}
 
   get id() { return this.record.id }
@@ -87,7 +93,10 @@ export class Machine {
   get session() { return this.record.session }
 
   start() {
-    this.stop()
+    this.stopFeed()
+    this.stopped = false
+    this.firstSnapshot = true
+    this.lastLive = 0
     this.stream = openStream<ShellItem>({
       net: this.net,
       session: this.session,
@@ -108,17 +117,63 @@ export class Machine {
         if (state === 'live') this.lastLive = Date.now()
         this.onChange()
       },
-      onAuthLost: () => this.onAuthLost(this.id),
+      onAuthLost: () => this.rejected(),
     })
     // The push stream is the primary path; this only runs while it is down (and so covers a
     // WebView that blocks sockets).
     this.fallback = setInterval(() => {
+      if (this.record.alternate) void this.checkRoutes()
       if (this.link !== 'live' && Date.now() - this.lastLive > STREAM_GRACE_MS) void this.poll()
     }, FALLBACK_POLL_MS)
     void this.poll()
+    if (this.record.alternate) void this.checkRoutes()
+  }
+
+  private async checkRoutes() {
+    const { session, alternate } = this.record
+    if (!alternate || this.checking || this.stopped) return
+    const prefer = routeName(alternate.origin) === 'Tailscale'
+    // A quiet socket can stay open after a network change. Recheck it once a minute.
+    if (this.link === 'live' && !this.error && Date.now() < this.nextCheck) return
+    this.checking = true
+    try {
+      this.nextCheck = Date.now() + 60_000
+      if (!prefer && await reachable(this.net, this.id, session)) return
+      if (this.stopped || session !== this.session) return
+      if (await reachable(this.net, this.id, alternate) && session === this.session && !this.stopped) {
+        this.switchRoute(alternate, session)
+      }
+    } finally { this.checking = false }
+  }
+
+  private rejected() {
+    if (this.stopped) return
+    const other = this.record.alternate
+    if (other && !sessionExpired(other)) this.switchRoute(other)
+    else this.onAuthLost(this.id)
+  }
+
+  private switchRoute(next: Session, alternate?: Session) {
+    closeRpc(this.session)
+    this.record.session = next
+    this.record.alternate = alternate
+    this.configCache = null
+    this.error = null
+    this.start()
+    for (const reader of this.readers) reader.restart()
+    this.onRouteChange()
   }
 
   stop() {
+    this.stopFeed()
+    for (const reader of this.readers) reader.close()
+    this.readers.clear()
+    closeRpc(this.session)
+    if (this.record.alternate) closeRpc(this.record.alternate)
+  }
+
+  private stopFeed() {
+    this.stopped = true
     for (const w of this.watched.values()) w.stream?.close()
     this.watched.clear()
     this.stream?.close()
@@ -127,11 +182,15 @@ export class Machine {
   }
 
   async poll() {
+    const session = this.session
     try {
-      this.shell = shellFromSnapshot(await fetchShell(this.net, this.session))
+      const snapshot = await fetchShell(this.net, session)
+      if (this.stopped || session !== this.session) return
+      this.shell = shellFromSnapshot(snapshot)
       this.error = null
     } catch (error) {
-      if (error instanceof AuthError) return this.onAuthLost(this.id)
+      if (this.stopped || session !== this.session) return
+      if (error instanceof AuthError) return this.rejected()
       this.error = error instanceof Error ? error.message : 'Could not reach this server.'
     }
     this.onChange()
@@ -260,6 +319,14 @@ export class Machine {
    * WebViews block sockets) it falls back to refetching the snapshot every few seconds.
    */
   openThread(threadId: string, onLive: (live: ThreadLive) => void): OpenThread {
+    let reader = this.subscribeThread(threadId, onLive)
+    const restart = () => { reader.close(); reader = this.subscribeThread(threadId, onLive) }
+    const entry = { restart, close: () => reader.close() }
+    this.readers.add(entry)
+    return { close: () => { this.readers.delete(entry); entry.close() } }
+  }
+
+  private subscribeThread(threadId: string, onLive: (live: ThreadLive) => void): OpenThread {
     warmRpc(this.net, this.session)
     let closed = false
     let live: ThreadLive | null = null
@@ -277,7 +344,8 @@ export class Machine {
       try {
         await load()
       } catch (error) {
-        if (error instanceof AuthError) return this.onAuthLost(this.id)
+        if (closed) return
+        if (error instanceof AuthError) return this.rejected()
         this.error = error instanceof Error ? error.message : 'Could not load the thread.'
         this.onChange()
         return
@@ -290,7 +358,7 @@ export class Machine {
         payload: () => ({ threadId, afterSequence: live?.sequence ?? 0 }),
         onItem: item => { if (live) emit(applyEvent(live, item)) },
         onState: state => { streaming = state === 'live' },
-        onAuthLost: () => this.onAuthLost(this.id),
+        onAuthLost: () => this.rejected(),
       })
       poller = setInterval(() => { if (!streaming && !closed) void load().catch(() => {}) }, THREAD_FALLBACK_POLL_MS)
     })()
@@ -334,10 +402,11 @@ export class Machine {
   }
 
   private async guard<T>(run: () => Promise<T>): Promise<T> {
+    const session = this.session
     try {
       return await run()
     } catch (error) {
-      if (error instanceof AuthError) this.onAuthLost(this.id)
+      if (error instanceof AuthError && session === this.session) this.rejected()
       throw error
     }
   }

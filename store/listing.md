@@ -38,7 +38,7 @@ Thread Lens shows your T3 Code threads live: which agents are working, what each
 - Start a new thread by voice with the defaults you set on your phone
 - Several machines at once; hands-free recording; cancel a voice message before it sends
 
-Thread Lens connects only to T3 Code servers you run yourself (T3 Code is free and open source). Pair it the same way as T3's mobile app: run `t3 auth pairing create` and enter the code. It reaches your machine over Tailscale or T3 Connect. It has no servers, accounts or analytics of its own.
+Thread Lens connects only to T3 Code servers you run yourself (T3 Code is free and open source). Run the pairing command shown in Machines and enter the code. It prefers Tailscale and can switch to a separately paired T3 Connect address. It has no servers, accounts or analytics of its own.
 
 No server yet? Tap on the first screen to try the demo.
 

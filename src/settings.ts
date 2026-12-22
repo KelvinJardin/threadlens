@@ -196,7 +196,7 @@ export const DEFAULT_SETTINGS: NewThreadSettings = {
   projectId: 'scratch',
   instanceId: '',
   model: '',
-  runtimeMode: 'approval-required',
+  runtimeMode: 'auto',
   voicePrompt: DEFAULT_VOICE_PROMPT,
   voiceNote: DEFAULT_VOICE_NOTE,
   transcribeOnServer: true,
