@@ -28,10 +28,10 @@ await fleet.init()
 // Dev-server only. A packed build ignores the hash, so a link cannot reset or re-pair the phone.
 const boot = readBootHash(location.hash, import.meta.env.DEV)
 if (boot.reset) {
-  for (const m of fleet.state.machines) await fleet.remove(m.id)
+  for (const m of [...fleet.state.machines, ...fleet.state.offMachines]) await fleet.remove(m.id)
   if (boot.defaults) await fleet.updateSettings({ ...DEFAULT_SETTINGS })
 }
-if (boot.pair && !fleet.state.machines.length) {
+if (boot.pair && !fleet.state.machines.length && !fleet.state.offMachines.length) {
   history.replaceState(null, '', location.pathname)
   await fleet.pair(boot.pair.server, boot.pair.token).catch(() => {})
 }
