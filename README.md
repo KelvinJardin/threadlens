@@ -16,7 +16,13 @@
 
 Run `npm run check` after `npm ci` to run the same lint, test, build and store checks as [GitHub Actions](https://github.com/astorrer/threadlens/actions/workflows/checks.yml). [Contributor workflow](CONTRIBUTING.md) · [Even Hub releases](docs/RELEASING.md) · [Security reporting](SECURITY.md)
 
-## What’s new in 0.3.0
+## What’s new in 0.3.1
+
+- **Add T3 Connect without hunting for the address.** Once a machine is paired over Tailscale, Machines offers its T3 Connect address as a fallback.
+- **Clearer pairing.** Copy the command, and see what to check when a machine can’t be reached.
+- **Tidier phone screens and a new icon.**
+
+## New in 0.3.0
 
 - **Manage your T3 queue.** Tap then hold to open the menu. Pin or unpin a thread, stop a run, settle a thread or snooze it until 8 a.m. tomorrow. Undo settle is available for six seconds.
 - **Catch a voice message before it sends.** Tap during the countdown to pause. Hold to discard, swipe to send, or wait a minute and it expires. Changing the open thread on the phone keeps the original destination.

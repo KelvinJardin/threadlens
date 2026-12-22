@@ -326,7 +326,7 @@ export class GlassesController {
       const at = boxes.findIndex(b => b.slot === slot)
       if (at >= 0) boxes.splice(at, 1)
     }
-    if (boxes.length > MAX_TEXT_BOXES) console.error('[t3-g2] too many containers on', nextLayout, boxes.length)
+    if (boxes.length > MAX_TEXT_BOXES) console.error('[thread-lens] too many containers on', nextLayout, boxes.length)
     this.latest = { layout: signature, boxes, menu, image }
     this.rendering = this.rendering.catch(() => {}).then(async () => {
       const frame = this.latest
@@ -383,9 +383,9 @@ export class GlassesController {
         // A reloaded WebView already owns a page; replace it instead.
         this.created = result === 0 || await this.bridge.rebuildPageContainer(new this.sdk.RebuildPageContainer(page))
         shown = this.created
-        if (!this.created) console.error('[t3-g2] could not create the glasses page', result)
+        if (!this.created) console.error('[thread-lens] could not create the glasses page', result)
       } else if (!(await this.bridge.rebuildPageContainer(new this.sdk.RebuildPageContainer(page)))) {
-        console.error('[t3-g2] page rebuild rejected', layout)
+        console.error('[thread-lens] page rebuild rejected', layout)
         shown = false
       }
       // The old page is still up if the glasses refused this one. Forget that this layout is showing, so

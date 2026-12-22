@@ -16,7 +16,7 @@ In another terminal in that directory, run `npm run simulate`. Tap the first scr
 ## Connect a real machine
 
 1. Start the T3 server. For a Tailscale address, connect the phone and computer to the same tailnet and run `t3 pair --tailscale` on the running server. Use the HTTPS address ending in `.ts.net`.
-2. In **Machines**, choose your permissions. On your computer, run the command shown on the phone. The default is `t3 auth pairing create --scope orchestration:read --scope orchestration:operate`.
+2. In **Machines**, choose your permissions. On your computer, run the command shown on the phone. The default is `t3 auth pairing create --scope orchestration:read --scope orchestration:operate --scope relay:read`.
 3. Enter the HTTPS address and the fresh code, then tap **Connect**. You can also paste a pairing link instead. Keep codes and links private.
 4. Pin a thread in T3 and open **Pinned** on the glasses. If nothing appears, check **Machines → Test** and confirm the thread is active and awake.
 

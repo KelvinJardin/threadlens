@@ -54,18 +54,20 @@ The app's page in the Even Realities app holds everything the glasses don't, in 
    ```
    Live updates need a secure WebSocket, so use the `https://<machine>.<tailnet>.ts.net` address rather than a `100.x` IP.
 
-   **T3 Connect address (experimental)** — run `t3 up --connect` on the machine. It gets a public HTTPS address like `https://prod-<id>.t3coderelay.com`, which you pair with exactly like a `ts.net` address. The CLI doesn't print that address yet; the tunnel reports it:
+   **T3 Connect address (experimental)** — run `t3 up --connect` on the machine. It gets a public HTTPS address like `https://prod-<id>.t3coderelay.com`, which you pair with exactly like a `ts.net` address. If the machine is already paired over Tailscale, **Machines** shows **Add T3 Connect** with the address filled in. Pairings made before 0.3.1 need a fresh code first. Otherwise, ask the running tunnel (macOS or Linux, needs `lsof`):
    ```sh
    pid=$(pgrep -f 'cloudflared tunnel.* run' | head -1)
-   port=$(ss -ltnp | grep "pid=$pid," | grep -o '127.0.0.1:[0-9]*' | head -1)
-   curl -s "http://$port/config" | grep -o '"hostname":"[^"]*"' | head -1
+   port=$(lsof -nP -a -p "$pid" -iTCP -sTCP:LISTEN | grep -o '127.0.0.1:[0-9]*' | head -1)
+   curl -s "http://$port/config" | grep -o '[a-z0-9-]*\.t3coderelay\.com' | head -1
    ```
+   The address doesn't rotate. T3 derives it from your T3 account and the machine's environment, so it survives restarts and updates. It changes if you link a different account or reset T3's data. After about two hours offline T3 removes the tunnel, and recreates it at the same address when the machine returns.
+
    Treat the address as public. Keep codes short-lived (the default is 5 minutes) and revoke sessions you no longer use with `t3 auth session list` / `revoke`.
 2. Make a pairing code on that machine:
    ```sh
-   t3 auth pairing create --scope orchestration:read --scope orchestration:operate
+   t3 auth pairing create --scope orchestration:read --scope orchestration:operate --scope relay:read
    ```
-   The default requests only thread reading and operation, even with a broader pairing code. To watch only, expand **Pairing permissions** and choose **Read only**. Enable **Usage and diagnostics** for spend and token reporting or **Manage providers** to spend reset credits. Use the updated command shown in the form. The server grants only scopes included in the code. Existing sessions keep their permissions until replaced or revoked.
+   `relay:read` only lets the phone look up the machine's T3 Connect address. The default requests only thread reading and operation, even with a broader pairing code. To watch only, expand **Pairing permissions** and choose **Read only**. Enable **Usage and diagnostics** for spend and token reporting or **Manage providers** to spend reset credits. Use the updated command shown in the form. The server grants only scopes included in the code. Existing sessions keep their permissions until replaced or revoked.
 3. Open Thread Lens in the Even Realities app, enter the address and code. Pair more machines the same way; their pinned threads are merged.
 
 New installations use **Auto** for threads started from the glasses. To choose another mode, open **Voice → Permissions**. Existing threads and saved preferences keep their settings.

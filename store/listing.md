@@ -60,9 +60,9 @@ An independent client; not affiliated with T3 Tools or Even Realities.
 
 **Connections** — Traffic to a paired T3 Connect address passes through the managed tunnel.
 
-## Release notes (0.3.0)
+## Release notes (0.3.1)
 
-Manage threads from the glasses, pause a voice countdown with a tap, and read tables as labelled rows. Pair a second address for optional T3 Connect fallback.
+Add a machine's T3 Connect address from the phone without looking it up. Pairing is clearer, with a copyable command and useful errors when a machine can't be reached. Tidier phone screens and a new icon.
 
 ## Reviewer notes
 

@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode, type TouchEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type TouchEvent } from 'react'
 import { Button } from 'even-toolkit/web/button'
 import { Input } from 'even-toolkit/web/input'
+import { Textarea } from 'even-toolkit/web/textarea'
 import { ListItem } from 'even-toolkit/web/list-item'
 import { SettingsGroup } from 'even-toolkit/web/settings-group'
 import { IcEditTrash } from 'even-toolkit/web/icons/svg-icons'
@@ -87,7 +88,7 @@ export function ThreadRow({ thread, multi, onOpen }: { thread: PinnedThread; mul
       title={thread.title}
       onPress={onOpen}
       subtitle={[MARK_LABEL[mark], multi ? thread.machineLabel : '', thread.project || 'No project'].filter(Boolean).join(' · ')}
-      leading={<span className={`w-6 text-center text-[17px] ${live ? 'text-text' : 'text-text-dim'}`} aria-hidden>{MARK[mark]}</span>}
+      leading={<span className={`inline-block w-6 text-center text-[17px] ${live ? 'text-text' : 'text-text-dim'}`} aria-hidden>{MARK[mark]}</span>}
       trailing={<span className={`text-[13px] tabular-nums ${live ? 'text-text' : 'text-text-dim'}`}>{trailing}</span>}
     />
   )
@@ -109,11 +110,45 @@ export function Diagnostics({ steps }: { steps: DiagStep[] | 'running' }) {
   )
 }
 
-export function PairForm({ fleet, origin, label }: { fleet: Fleet; origin?: string; label?: string }) {
+/** A text box as tall as its text, so nothing is cut off mid-line. */
+export function GrowingTextarea(props: ComponentProps<typeof Textarea>) {
+  const ref = useRef<HTMLTextAreaElement>(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    el.style.height = 'auto'
+    if (el.scrollHeight) el.style.height = `${el.scrollHeight}px`
+  }, [props.value])
+  return <Textarea ref={ref} {...props} />
+}
+
+/** A command to run on the computer. Each option stays on one line; copying gives plain text. */
+function Command({ base, options }: { base: string; options: string[] }) {
+  const [copied, setCopied] = useState(false)
+  useEffect(() => {
+    if (!copied) return
+    const timer = setTimeout(() => setCopied(false), 2000)
+    return () => clearTimeout(timer)
+  }, [copied])
+  return (
+    <div className="flex items-start gap-2 bg-surface-light p-3">
+      <code className="min-w-0 flex-1 text-[13px] break-words select-text" aria-label="Pairing command">
+        {base}{options.map(o => <span key={o}> <span className="whitespace-nowrap">{o}</span></span>)}
+      </code>
+      <Button type="button" size="sm" variant="ghost" onClick={() => void copyText([base, ...options].join(' ')).then(setCopied)}>{copied ? 'Copied' : 'Copy'}</Button>
+    </div>
+  )
+}
+
+/** The Even app's web view may refuse the clipboard; the text can still be selected by hand. */
+async function copyText(text: string): Promise<boolean> {
+  try { await navigator.clipboard.writeText(text); return true } catch { return false }
+}
+
+export function PairForm({ fleet, origin, label, initial }: { fleet: Fleet; origin?: string; label?: string; initial?: PairPermissions }) {
   const [host, setHost] = useState(origin ?? DEFAULT_SERVER)
   const [code, setCode] = useState('')
-  const [permissions, setPermissions] = useState<PairPermissions>({})
-  const command = 't3 auth pairing create' + pairingScopes(permissions).map(scope => ' --scope ' + scope).join('')
+  const [permissions, setPermissions] = useState<PairPermissions>(initial ?? {})
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const submit = async (event: React.FormEvent) => {
@@ -122,7 +157,7 @@ export function PairForm({ fleet, origin, label }: { fleet: Fleet; origin?: stri
     setError('')
     try {
       await fleet.pair(host, code, permissions)
-      setPermissions({})
+      setPermissions(initial ?? {})
       if (!origin) setHost('')
       setCode('')
     } catch (e) {
@@ -132,23 +167,24 @@ export function PairForm({ fleet, origin, label }: { fleet: Fleet; origin?: stri
     }
   }
   return (
-    <form onSubmit={submit} className="bg-surface px-4 py-3 space-y-2" autoComplete="off">
+    <form onSubmit={submit} className="bg-surface px-4 py-3 space-y-3" autoComplete="off">
       {label && (
         <div className="flex items-baseline justify-between gap-2">
           <span className="text-[15px]">{label}</span>
           <span className="text-[13px] text-text-dim truncate">{origin && new URL(origin).host}</span>
         </div>
       )}
+      <p className="text-[13px] text-text-dim">Run this on the machine with T3. The code works once, for 5 minutes.</p>
+      <Command base="t3 auth pairing create" options={pairingScopes(permissions).map(scope => '--scope ' + scope)} />
       <details className="text-[13px]">
-        <summary>Pairing permissions · {permissions.readOnly ? 'Read only' : 'Read and operate'}{permissions.diagnostics || permissions.providers ? ' + extras' : ''}</summary>
+        <summary className="cursor-pointer">Pairing permissions · {permissions.readOnly ? 'Read only' : 'Read and operate'}{permissions.diagnostics || permissions.providers ? ' + extras' : ''}</summary>
         <Row label="Read only"><Toggle label="Read only" checked={!!permissions.readOnly} onChange={readOnly => setPermissions({ ...permissions, readOnly, providers: false })} /></Row>
         <Row label="Usage and diagnostics"><Toggle label="Usage and diagnostics" checked={!!permissions.diagnostics} onChange={diagnostics => setPermissions({ ...permissions, diagnostics })} /></Row>
         {!permissions.readOnly && <Row label="Manage providers" hint="Allows spending reset credits"><Toggle label="Manage providers" checked={!!permissions.providers} onChange={providers => setPermissions({ ...permissions, providers })} /></Row>}
       </details>
-      <p className="text-[13px] text-text-dim">Get a code on the machine running T3</p>
-      <code className="block text-[13px] break-words select-text">{command}</code>
+      <p className="text-[13px] text-text-dim">{origin ? 'Enter the code it prints.' : 'Enter the machine’s address and the code it prints, or paste a pairing link as the address.'}</p>
       {!origin && (
-        <Input value={host} onChange={e => setHost(e.target.value)} placeholder="machine.your-tailnet.ts.net or …t3coderelay.com" inputMode="url" autoCapitalize="off" spellCheck={false} aria-label="Server address or pairing link" />
+        <Input value={host} onChange={e => setHost(e.target.value)} placeholder="name.tailnet.ts.net" inputMode="url" autoCapitalize="off" spellCheck={false} aria-label="Server address or pairing link" />
       )}
       <div className="flex gap-2">
         <Input className="flex-1" value={code} onChange={e => setCode(e.target.value)} placeholder="Pairing code" autoCapitalize="off" spellCheck={false} aria-label="Pairing code" />

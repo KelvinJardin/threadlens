@@ -9,7 +9,15 @@ export function pairingScopes(options: PairPermissions = {}) {
   if (!options.readOnly) scopes.push('orchestration:operate')
   if (options.diagnostics) scopes.push('diagnostics:read')
   if (options.providers && !options.readOnly) scopes.push('providers:manage')
+  // Lets the phone show the machine's own T3 Connect address. Codes without it still pair.
+  scopes.push('relay:read')
   return scopes
+}
+
+/** The choices that ask for the same access as an existing session. */
+export function permissionsOf(scope: string): PairPermissions {
+  const has = (name: string) => scope.split(/\s+/).includes(name)
+  return { readOnly: !has('orchestration:operate'), diagnostics: has('diagnostics:read'), providers: has('providers:manage') }
 }
 
 export interface PairingTarget {

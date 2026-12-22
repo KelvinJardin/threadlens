@@ -58,13 +58,13 @@ describe('phone in demo mode', () => {
 
   it('shows minimal scopes and supports read-only pairing without submitting', async () => {
     await open()
-    const command = () => screen.getByText(/^t3 auth pairing create/).textContent
-    expect(command()).toBe('t3 auth pairing create --scope orchestration:read --scope orchestration:operate')
+    const command = () => screen.getByLabelText('Pairing command').textContent
+    expect(command()).toBe('t3 auth pairing create --scope orchestration:read --scope orchestration:operate --scope relay:read')
     fireEvent.click(screen.getByText(/Pairing permissions/))
     fireEvent.click(screen.getByRole('switch', { name: 'Manage providers' }))
     expect(command()).toContain('providers:manage')
     fireEvent.click(screen.getByRole('switch', { name: 'Read only' }))
-    expect(command()).toBe('t3 auth pairing create --scope orchestration:read')
+    expect(command()).toBe('t3 auth pairing create --scope orchestration:read --scope relay:read')
     expect(screen.queryByRole('switch', { name: 'Manage providers' })).toBeNull()
   })
 })

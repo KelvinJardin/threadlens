@@ -38,7 +38,7 @@ npx evenhub upload build/release/thread-lens.ehpk \
   --changelog "$(cat build/release/changelog.txt)"
 ```
 
-Confirm the version and status with `npx evenhub ls io.github.astorrer.threadlens --verbose`. Resolve any account, icon or version error before continuing. The store uses the block-based [store icon](../store/icon.png). The phone header uses separate artwork.
+Confirm the version and status with `npx evenhub ls io.github.astorrer.threadlens --verbose`. Resolve any account, icon or version error before continuing. The store uses the block-based [store icon](../store/icon.png). The phone header uses the same drawing in dark, in `assets/`.
 
 ## 3. Test and promote
 

@@ -109,10 +109,50 @@ export interface Descriptor {
 }
 
 /** Public identity of a server: lets re-pairing the same machine replace it instead of duplicating it. */
+const PAIR_TIMEOUT_MS = 12_000
+
+/** Why a server being paired did not answer, in terms of what to check. */
+function unreachable(origin: string) {
+  const { host } = new URL(origin)
+  if (host.endsWith('.ts.net')) return `Can't reach ${host}. Check that Tailscale is on, on this phone and the machine.`
+  if (host.endsWith('.t3coderelay.com')) return `Can't reach ${host}. Check that the machine is awake with T3 Connect on.`
+  return `Can't reach ${host}. Check the address and that T3 is running.`
+}
+
+/** The descriptor of a server about to be paired. Always settles, with an error worth reading. */
+export async function findServer(net: Net, origin: string): Promise<Descriptor> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    // Even's native fetch bridge may ignore AbortSignal, so bound the wait here too.
+    const response = await Promise.race([
+      net.fetch(`${origin}/.well-known/t3/environment`, { signal: AbortSignal.timeout(PAIR_TIMEOUT_MS) }),
+      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), PAIR_TIMEOUT_MS) }),
+    ]).catch(() => null)
+    if (!response || response.status >= 500) throw new Error(unreachable(origin))
+    return await readDescriptor(response, origin)
+  } finally { clearTimeout(timer) }
+}
+
+/** The machine's T3 Connect address, when its tunnel is up and this session may ask. */
+export async function fetchConnectOrigin(net: Net, session: Session): Promise<string | null> {
+  if (!session.scope.split(/\s+/).includes('relay:read')) return null
+  try {
+    const response = await net.fetch(`${session.origin}/api/connect/link-state`, { headers: headers(session), signal: AbortSignal.timeout(5000), redirect: 'error' })
+    if (!response.ok) return null
+    const { linked, linkRevoked, managedTunnelActive, tunnelHostname: host } = await response.json()
+    if (!linked || linkRevoked || managedTunnelActive === false) return null
+    return typeof host === 'string' && /^[a-z0-9-]+\.t3coderelay\.com$/.test(host) ? ['https', host].join(':' + '//') : null
+  } catch { return null }
+}
+
 export async function fetchDescriptor(net: Net, origin: string, timeoutMs = 0): Promise<Descriptor> {
   const response = await net.fetch(`${origin}/.well-known/t3/environment`, timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : undefined)
+  return readDescriptor(response, origin)
+}
+
+async function readDescriptor(response: Response, origin: string): Promise<Descriptor> {
   if (!response.ok) throw new Error('That address does not look like a T3 server.')
-  const body = (await response.json()) as Partial<Descriptor>
-  if (!body.environmentId) throw new Error('That address does not look like a T3 server.')
+  const body = (await response.json().catch(() => null)) as Partial<Descriptor> | null
+  if (!body?.environmentId) throw new Error('That address does not look like a T3 server.')
   return { environmentId: body.environmentId, label: body.label || new URL(origin).host }
 }

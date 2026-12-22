@@ -2,13 +2,12 @@ import { useEffect, useMemo, useState } from 'react'
 import { Button } from 'even-toolkit/web/button'
 import { Input } from 'even-toolkit/web/input'
 import { Select } from 'even-toolkit/web/select'
-import { Textarea } from 'even-toolkit/web/textarea'
 import { SEND_DELAYS } from '../../audio/hold'
 import type { Fleet, FleetState } from '../../fleet'
 import { DEFAULT_QUICK_REPLIES, DEFAULT_SETTINGS, MAX_QUICK_REPLIES, MAX_QUICK_REPLY, REPLY_FIT, RUNTIME_MODES, type RuntimeMode } from '../../settings'
 import { SCRATCH } from '../../t3/launch'
 import type { ServerConfig } from '../../t3/serverConfig'
-import { Row, Section, ToggleRow } from '../ui'
+import { GrowingTextarea, Row, Section, ToggleRow } from '../ui'
 
 /** The canned replies offered in the thread menu on the glasses. Saved a moment after you stop typing. */
 function QuickReplies({ fleet, saved }: { fleet: Fleet; saved: string[] }) {
@@ -110,7 +109,7 @@ export function VoiceTab({ fleet, state }: { fleet: Fleet; state: FleetState }) 
         note={`Sent after what you say, so the agent knows how you read its reply. {lines} and {chars} become how much fits your glasses (now ${fit.lines} lines, ${fit.chars} characters, from the Display tab's density). The glasses hide it again. Leave it empty to send only your words.`}
       >
         <div className="bg-surface p-3">
-          <Textarea value={note} onChange={e => setNote(e.target.value)} rows={4} spellCheck={false} aria-label="Text added to voice messages" />
+          <GrowingTextarea value={note} onChange={e => setNote(e.target.value)} rows={4} spellCheck={false} aria-label="Text added to voice messages" />
         </div>
       </Section>
 
@@ -120,7 +119,7 @@ export function VoiceTab({ fleet, state }: { fleet: Fleet; state: FleetState }) 
         note="The fall-back: only used when the recording itself is sent (Transcribe on my T3 machine is off, or the server can't transcribe). The text above is added after it."
       >
         <div className="bg-surface p-3">
-          <Textarea value={voice} onChange={e => setVoice(e.target.value)} rows={4} spellCheck={false} aria-label="Instructions sent with voice messages" />
+          <GrowingTextarea value={voice} onChange={e => setVoice(e.target.value)} rows={4} spellCheck={false} aria-label="Instructions sent with voice messages" />
         </div>
       </Section>
 

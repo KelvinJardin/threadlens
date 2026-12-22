@@ -62,7 +62,7 @@ export function App({ fleet }: { fleet: Fleet }) {
     <div className="min-h-screen bg-bg max-w-xl mx-auto">
       <div className="sticky top-0 z-40 bg-bg px-3 pt-4">
         <header className="flex items-center justify-between px-1">
-          <h1 className="flex items-center gap-2 text-[24px] tracking-[-0.72px] font-normal m-0"><img src={icon} width="24" height="24" alt="" />Thread Lens</h1>
+          <h1 className="flex items-center gap-2 text-[24px] tracking-[-0.72px] font-normal m-0"><img src={icon} width="24" height="24" alt="" className="[image-rendering:pixelated]" />Thread Lens</h1>
           <span className="flex items-center gap-2 text-[13px] text-text-dim">
             <StatusDot connected={state.machines.length > 0 && live === state.machines.length} />
             {state.phase === 'loading' ? 'Starting…' : status}
