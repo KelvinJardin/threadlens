@@ -7,10 +7,10 @@ import { Section, ThreadRow, useTick, type Toast } from '../ui'
 /** Each list shows this many threads until you ask for the rest. */
 const LIMIT = 5
 
-function ThreadList({ title, empty, threads, multi, onOpen }: { title: string; empty: string; threads: PinnedThread[]; multi: boolean; onOpen: (t: PinnedThread) => void }) {
+function ThreadList({ title, note, empty, threads, multi, onOpen }: { title: string; note?: string; empty: string; threads: PinnedThread[]; multi: boolean; onOpen: (t: PinnedThread) => void }) {
   const [all, setAll] = useState(false)
   return (
-    <Section label={title}>
+    <Section label={title} note={note}>
       {threads.length
         ? (
           <>
@@ -35,7 +35,7 @@ export function ThreadsTab({ fleet, state, onToast }: { fleet: Fleet; state: Fle
   }
   return (
     <>
-      <ThreadList title="Pinned · tap to open on your glasses" empty="Pin a thread in T3 and it shows up here and on your glasses." threads={state.threads} multi={multi} onOpen={open} />
+      <ThreadList title="Pinned" note="Tap a thread to open it on your glasses." empty="Pin a thread in T3 and it shows up here and on your glasses." threads={state.threads} multi={multi} onOpen={open} />
       <ThreadList title="Other threads" empty="No other open threads." threads={state.others} multi={multi} onOpen={open} />
     </>
   )

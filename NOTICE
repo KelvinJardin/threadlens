@@ -16,6 +16,9 @@ Upstream PR 5, commit d4e73aa. See also h3cz/t3-g2 NOTICE.
 tootster — Markdown table layout adapted from src/glasses/g2text.ts.
 tootster/t3-g2 commit 865ad20.
 
+Instrument Sans — the phone app's font, by The Instrument Sans Project Authors,
+SIL Open Font License 1.1. See docs/notices/instrument-sans.txt.
+
 T3 Code belongs to T3 Tools Inc. Even Realities, Even G2 and Even Hub
 belong to Even Realities. Product names identify compatibility. No endorsement
 by these companies or the upstream authors is implied.

@@ -4,6 +4,22 @@
 @import "even-toolkit/web/typography.css";
 @import "even-toolkit/web/utilities.css";
 
+/* The closest open font to the Even app's FK Grotesk Neue, which needs a licence. */
+@font-face {
+  font-family: "Instrument Sans";
+  font-weight: 400;
+  font-display: swap;
+  src: url("@fontsource/instrument-sans/files/instrument-sans-latin-ext-400-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+@font-face {
+  font-family: "Instrument Sans";
+  font-weight: 400;
+  font-display: swap;
+  src: url("@fontsource/instrument-sans/files/instrument-sans-latin-400-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+
 /* Even Realities light theme (2025 design guidelines), exposed to Tailwind as utilities. */
 @theme {
   --color-text: #232323;
@@ -19,27 +35,54 @@
   --color-accent: #232323;
   --color-accent-alpha: rgba(35, 35, 35, 0.08);
   --color-accent-warning: #fef991;
+  --color-on-warning: #232323;
+  --color-switch-off: #e4e4e4;
+  --color-knob: #ffffff;
   --color-positive: #4bb956;
   --color-positive-alpha: rgba(75, 185, 86, 0.15);
   --color-negative: #ff453a;
   --color-negative-alpha: rgba(255, 69, 58, 0.15);
   --color-overlay: rgba(0, 0, 0, 0.5);
   --color-input-bg: rgba(35, 35, 35, 0.08);
-  --radius-default: 0;
-  --font-display: "FK Grotesk Neue", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-  --font-body: "FK Grotesk Neue", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --radius-default: 6px;
+  --font-display: "FK Grotesk Neue", "Instrument Sans", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --font-body: "FK Grotesk Neue", "Instrument Sans", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
 }
+
+/* The Even app's dark mode, following the phone's setting. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-text: #eeeeee;
+    --color-text-dim: #bdbdbd;
+    --color-text-muted: #bdbdbd;
+    --color-text-highlight: #232323;
+    --color-bg: #232323;
+    --color-surface: #2e2e2e;
+    --color-surface-light: #383838;
+    --color-surface-lighter: #3e3e3e;
+    --color-border: #3e3e3e;
+    --color-border-light: #383838;
+    --color-accent: #eeeeee;
+    --color-accent-alpha: rgba(238, 238, 238, 0.08);
+    --color-input-bg: rgba(238, 238, 238, 0.08);
+    --color-switch-off: #1c1c1c;
+    --color-knob: #3e3e3e;
+  }
+}
+
+html { color-scheme: light dark; }
 
 html, body {
   margin: 0;
   background: var(--color-bg);
   color: var(--color-text);
   font-family: var(--font-body);
+  word-spacing: 0.06em; /* Instrument Sans sets its spaces tight. */
   -webkit-text-size-adjust: 100%;
   touch-action: manipulation;
   overscroll-behavior: none;
 }
 
-/* No rounded corners anywhere, including the toolkit's cards, fields and dots. */
-*, *::before, *::after { border-radius: 0 !important; }
+/* Some of the toolkit's icons have a fixed dark colour; follow the text instead, so dark mode shows them. */
+svg [fill="#232323"] { fill: currentColor; }

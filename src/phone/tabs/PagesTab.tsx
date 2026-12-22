@@ -1,11 +1,10 @@
 import { useState } from 'react'
 import { Button } from 'even-toolkit/web/button'
 import { Input } from 'even-toolkit/web/input'
-import { Select } from 'even-toolkit/web/select'
 import { Textarea } from 'even-toolkit/web/textarea'
 import type { Fleet, FleetState } from '../../fleet'
 import { isThreadPage, PAGE_UPDATES, PAGES, type Page, type PageUpdates } from '../../settings'
-import { Row, Section, Toggle, ToggleRow, type Toast } from '../ui'
+import { Row, Section, Select, Toggle, ToggleRow, type Toast } from '../ui'
 
 const UPDATE_OPTIONS = PAGE_UPDATES.map(u => ({ value: u.value, label: u.label }))
 
@@ -25,12 +24,12 @@ export function PagesTab({ fleet, state, onToast }: { fleet: Fleet; state: Fleet
   }
   return (
     <>
-      <Section label="Pages on the glasses" note="Tap, then hold, on the glasses to switch pages. Double tap goes back to the one they open on.">
+      <Section label="Pages on the glasses" note="On the glasses, tap then hold to switch pages. Double tap goes back.">
         {PAGES.map(p => <ToggleRow key={p.value} label={p.label} hint={p.hint} checked={s.pages.includes(p.value)} onChange={on => void fleet.setPageEnabled(p.value, on)} />)}
         <Row label="Open on">
-          <Select value={s.startPage} options={s.pages.map(p => ({ value: p, label: label(p) }))} onValueChange={startPage => void fleet.updateSettings({ startPage: startPage as Page })} />
+          <Select title="Open on" value={s.startPage} options={s.pages.map(p => ({ value: p, label: label(p) }))} onValueChange={startPage => void fleet.updateSettings({ startPage: startPage as Page })} />
         </Row>
-        <ToggleRow label="Answer from the dashboard" hint="Swipe to a “needs you” line on the dashboard: tap twice to allow an approval, or pick Allow or Deny in the menu." checked={s.dashboardActions} onChange={dashboardActions => void fleet.updateSettings({ dashboardActions })} />
+        <ToggleRow label="Answer from the dashboard" hint="Swipe to a “needs you” line, then tap twice to allow, or use the menu." checked={s.dashboardActions} onChange={dashboardActions => void fleet.updateSettings({ dashboardActions })} />
       </Section>
 
       {s.threadPages.length > 0 && (
@@ -42,7 +41,7 @@ export function PagesTab({ fleet, state, onToast }: { fleet: Fleet; state: Fleet
                 <Toggle checked={s.pages.includes(p.id)} onChange={on => void fleet.setPageEnabled(p.id, on)} label={`Show ${p.title}`} />
               </div>
               <div className="flex items-center justify-between gap-3">
-                <Select value={p.updates} options={UPDATE_OPTIONS} onValueChange={v => void fleet.setPageUpdates(p.id, v as PageUpdates)} />
+                <Select title="How it updates" value={p.updates} options={UPDATE_OPTIONS} onValueChange={v => void fleet.setPageUpdates(p.id, v as PageUpdates)} />
                 <Button size="sm" variant="ghost" onClick={() => void fleet.removePage(p.id)}>Remove</Button>
               </div>
               <p className="text-[13px] text-text-dim m-0">{state.machines.find(m => m.id === p.machineId)?.label ?? 'Unpaired machine'} · changing how it updates tells its thread</p>
@@ -51,17 +50,17 @@ export function PagesTab({ fleet, state, onToast }: { fleet: Fleet; state: Fleet
         </Section>
       )}
 
-      <Section label="Make a page" note="A thread builds the page and keeps it current. Change it later by holding to talk on that page, or ask for a refresh from the menu.">
+      <Section label="Make a page" note="A thread builds the page and keeps it current. To change it, hold to talk on that page.">
         <div className="bg-surface p-3 space-y-2">
           <Textarea value={idea} onChange={e => setIdea(e.target.value)} rows={2} placeholder="My open PRs and CI status" aria-label="What the new page should show" />
           <div className="flex items-center justify-between gap-3">
-            <Select value={updates} options={UPDATE_OPTIONS} onValueChange={v => setUpdates(v as PageUpdates)} />
+            <Select title="How it updates" value={updates} options={UPDATE_OPTIONS} onValueChange={v => setUpdates(v as PageUpdates)} />
             <Button size="sm" disabled={!idea.trim() || busy} onClick={() => void run(async () => { await fleet.makePage(idea.trim(), updates); setIdea('') }, 'Page added. Its thread is building it now.')}>Make page</Button>
           </div>
         </div>
         {candidates.length > 0 && (
-          <Row label="Use a thread" hint="Turns an existing thread into a page. It gets a short note on how to write for the glasses.">
-            <Select
+          <Row label="Use a thread" hint="Sends the thread a short note on writing for the glasses.">
+            <Select title="Use a thread"
               value={adopt}
               placeholder="Pick a thread"
               options={candidates.slice(0, 30).map(t => ({ value: `${t.machineId}\u0000${t.id}`, label: t.title }))}

@@ -21,12 +21,12 @@ async function openTab(name: string) {
   await fleet.init()
   await fleet.startDemo()
   render(<App fleet={fleet} />)
-  fireEvent.click(await screen.findByRole('tab', { name }))
+  fireEvent.click(await screen.findByRole('button', { name }))
 }
 
 /** Picks an option in the dropdown on the settings row labelled `row`. */
 async function choose(row: string, option: string | RegExp) {
-  const line = screen.getByText(row, { selector: 'span' }).parentElement!
+  const line = screen.getByText(row, { selector: 'span' }).parentElement!.parentElement!
   fireEvent.click(within(line).getByRole('button'))
   const options = await screen.findAllByRole('button', { name: option })
   fireEvent.click(options.at(-1)!)
@@ -35,7 +35,6 @@ const saved = (check: () => void) => waitFor(check, { timeout: 2_000 })
 
 beforeEach(() => {
   vi.stubGlobal('scrollTo', vi.fn())
-  vi.stubGlobal('confirm', vi.fn(() => true))
   const data = new Map<string, string>()
   for (const name of ['localStorage', 'sessionStorage']) {
     vi.stubGlobal(name, { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => data.set(k, v), removeItem: (k: string) => data.delete(k) })
@@ -154,14 +153,6 @@ describe('Display', () => {
 })
 
 describe('Machines', () => {
-  const swipe = (title: string, by: number) => {
-    const row = screen.getByText(title).parentElement!.parentElement!
-    fireEvent.touchStart(row, { touches: [{ clientX: 100, clientY: 0 }] })
-    fireEvent.touchMove(row, { touches: [{ clientX: 100 + by / 4, clientY: 0 }] })
-    fireEvent.touchMove(row, { touches: [{ clientX: 100 + by, clientY: 0 }] })
-    fireEvent.touchEnd(row)
-  }
-
   /** The real client against a pretend T3 server, starting unpaired. */
   async function unpaired() {
     const server = t3Server()
@@ -228,7 +219,7 @@ describe('Machines', () => {
       return Response.json({ access_token: server.session.accessToken, expires_in: 3600, scope: 'orchestration:read relay:read' })
     })
     pair('good-code')
-    fireEvent.click(await screen.findByRole('tab', { name: 'Machines' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Machines' }))
     fireEvent.click(await screen.findByText('Add T3 Connect for Box'))
     // Asks for the same access the Tailscale pairing has: here, read-only.
     expect(screen.getByLabelText('Pairing command').textContent).not.toContain('operate')
@@ -242,26 +233,25 @@ describe('Machines', () => {
   it('tests the connection, turns the machine off and on, and removes it after asking', async () => {
     await unpaired()
     pair('good-code')
-    fireEvent.click(await screen.findByRole('tab', { name: 'Machines' }))
-    fireEvent.click(await screen.findByText('Test'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Machines' }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Box/ }))
+    fireEvent.click(screen.getByText('Test connection'))
     await screen.findByText('Live connection')
     expect(screen.queryByText('Failed')).toBeNull()
 
-    swipe('Box', 80)
-    fireEvent.click(screen.getByText('Turn off'))
+    fireEvent.click(screen.getByRole('switch', { name: 'Use this machine' }))
     await saved(() => expect(fleet.state.offMachines).toHaveLength(1))
     expect(fleet.state.threads).toEqual([])
-    swipe('Box', 80)
-    fireEvent.click(await screen.findByText('Turn on'))
+    fireEvent.click(screen.getByRole('switch', { name: 'Use this machine' }))
     await saved(() => expect(fleet.state.machines).toHaveLength(1))
 
-    vi.mocked(confirm).mockReturnValueOnce(false)
-    swipe('Box', -80)
+    const sheet = () => within(screen.getByRole('alertdialog', { name: 'Remove Box?' }))
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    fireEvent.click(sheet().getByText('Cancel'))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
     expect(fleet.state.machines).toHaveLength(1)
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull())
-    swipe('Box', -80)
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    fireEvent.click(sheet().getByText('Remove'))
     await saved(() => expect(fleet.state.machines).toEqual([]))
     expect(fleet.state.notice).toContain('t3 auth session')
   })

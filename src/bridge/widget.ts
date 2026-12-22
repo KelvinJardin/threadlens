@@ -41,11 +41,11 @@ export const FIELD_SIZE: Record<WidgetField, { width: number; lines: number }> =
 /** What shows before the first refresh, and when the key is missing or wrong. */
 export const DEFAULT_DATA: WidgetData = {
   status: 'T3 Code',
-  urgent: 'Set the widget key on the phone (Display tab).',
+  urgent: 'Set the widget key on the phone (Display).',
   spend: '',
   limits: '',
   summary: 'T3 Code',
-  threads: 'Set the widget key on the phone (Display tab).',
+  threads: 'Set the widget key on the phone (Display).',
   pools: '',
 }
 
