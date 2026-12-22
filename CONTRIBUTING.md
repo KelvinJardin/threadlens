@@ -48,7 +48,13 @@ GitHub runs these on every pull request, and all of them must pass:
 - **Changed lines** in `src/` need 80% coverage. After `npm run check`, commit your work, run `git fetch origin` and `npm run coverage:diff` to list uncovered lines. In a fork, compare with the main repository: `npm run coverage:diff -- upstream/main`.
 - **Glasses navigation** runs in the Even Hub simulator and compares three screens with the images in `assets/screenshots/`. On x64 Linux with a display, run `npm run test:simulator`.
 
-Phone interface tests live beside the code as `*.test.tsx`; [App.test.tsx](src/phone/App.test.tsx) is a starting point. If you change a tested glasses screen on purpose, download `test-results` from the failed run, check the new frame and replace the matching reference image in the same PR.
+Pick the closest starting point for a new test:
+
+- **Glasses:** [journeys.test.ts](src/glasses/journeys.test.ts) taps and swipes through the demo, reads the display and picks menu items by name.
+- **T3 connection:** [machine.test.ts](src/t3/machine.test.ts) runs the real client against a [pretend T3 server](test/t3Server.ts).
+- **Phone:** [tabs.test.tsx](src/phone/tabs.test.tsx) clicks through the settings.
+
+If you change a tested glasses screen on purpose, download `test-results` from the failed run, check the new frame and replace the matching reference image in the same PR.
 
 ## Branches and reviews
 
