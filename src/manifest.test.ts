@@ -43,7 +43,7 @@ describe('public network whitelist', () => {
   it('names no machine, hostname or IP address', () => {
     for (const origin of network.whitelist) {
       expect(origin).not.toMatch(/\d+\.\d+\.\d+\.\d+/)
-      expect(new URL(origin.replace(/^wss/, 'https')).hostname).toMatch(/^\*\.[a-z.]+$/)
+      expect(new URL(origin.replace(/^wss/, 'https')).hostname).toMatch(/^\*\.[a-z0-9-]+(\.[a-z0-9-]+)+$/)
     }
   })
 })

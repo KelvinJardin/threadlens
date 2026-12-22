@@ -62,6 +62,14 @@ The app's page in the Even Realities app holds everything the glasses don't, in 
    t3 serve --tailscale-serve     # or, for a running server: t3 pair --tailscale
    ```
    Live updates need a secure WebSocket, so use the `https://<machine>.<tailnet>.ts.net` address rather than a `100.x` IP.
+
+   **Or, without Tailscale, use T3 Connect:** run `t3 up --connect` on the machine. It gets a public HTTPS address like `https://prod-<id>.t3coderelay.com`, which you pair with exactly like a `ts.net` address. The CLI doesn't print that address yet; the tunnel reports it:
+   ```sh
+   pid=$(pgrep -f 'cloudflared tunnel.* run' | head -1)
+   port=$(ss -ltnp | grep "pid=$pid," | grep -o '127.0.0.1:[0-9]*' | head -1)
+   curl -s "http://$port/config" | grep -o '"hostname":"[^"]*"' | head -1
+   ```
+   The address is public, so the pairing code is the only lock: keep codes short-lived (the default is 5 minutes) and revoke sessions you no longer use with `t3 auth session list` / `revoke`.
 2. Make a pairing code on that machine:
    ```sh
    t3 auth pairing create --scope orchestration:read --scope orchestration:operate --scope diagnostics:read --scope providers:manage

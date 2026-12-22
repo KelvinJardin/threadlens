@@ -8,10 +8,12 @@
   "permissions": [
     {
       "name": "network",
-      "desc": "Connects to your own T3 Code server to read your pinned threads and send your messages.",
+      "desc": "Connects to your own T3 Code server (over Tailscale or T3 Connect) to read your pinned threads and send your messages.",
       "whitelist": [
         "https://*.ts.net",
-        "wss://*.ts.net"
+        "wss://*.ts.net",
+        "https://*.t3coderelay.com",
+        "wss://*.t3coderelay.com"
       ]
     },
     {
