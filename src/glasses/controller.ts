@@ -16,6 +16,7 @@ import { VOICE_ANSWER } from '../t3/send'
 import { SCRATCH } from '../t3/launch'
 import type { Machine, OpenThread } from '../t3/machine'
 import { isBusy } from '../t3/pinned'
+import { offered, type Suggestion } from '../t3/suggestion'
 import type { PinnedThread } from '../t3/types'
 import { clipWidth, fitWidth, SAFETY_PX, textWidth, wrapWidth } from './font'
 import {
@@ -28,6 +29,7 @@ import { freshWarnings, overBudget, snapshotOf, summarize, threadAlerts, type Al
 import { accountKey, approvalDecisions, askKey, money, pageDots, pageWindow, taskKey, taskLines, todaySpend, usageAccounts, usageLines, type PageLine, type PageMachine } from './pages'
 import { extractSvg, hashText, renderSvgPng, type RenderedImage } from './svgImage'
 import { contentChanged, initialScroll, jumpToBottom, scrollNewer, scrollOlder, swipeStep, visible, type ScrollState } from './scroll'
+import { swipes } from './swipes'
 import { ALL, asks, CARD_ROWS, cardDots, cardIds, cardLines, NEEDS, sideLines, spread } from './cards'
 import { placeSquares, SQUARE_PITCH } from './pixels'
 import { fitMenu, listActionItems, listMenu, MENU_SETTLE, MENU_SNOOZE, MENU_STOP, MENU_UNDO_SETTLE, settleItem, stopItem, undoItem } from './menus'
@@ -56,6 +58,10 @@ const MENU_TASK_PAUSE = 10
 const MENU_PAGE_REFRESH = 11
 /** Menu ids for quick replies: MENU_QUICK + the reply's index. */
 const MENU_QUICK = 40
+/** Menu ids for T3's suggested message, used in turn. */
+const MENU_SUGGEST = 60
+const SUGGEST_IDS = 10
+const nextRow = (text: string) => `next: “${text}” · tap+hold: menu`
 /** How long an alert stays in the header. */
 const ALERT_MS = 8_000
 /** Menu ids for switching page: MENU_PAGE + the page's index in PAGES. */
@@ -160,6 +166,11 @@ export class GlassesController {
   private current: PinnedThread | null = null
   private live: ThreadLive = emptyLive()
   private openThread: OpenThread | null = null
+  private openSuggestion: OpenThread | null = null
+  /** T3's suggested next message for the open thread. */
+  private suggestion: Suggestion | null = null
+  /** The suggestion in the menu now. A new one gets a new id, so a menu opened before it cannot send it. */
+  private suggested = { id: MENU_SUGGEST, text: '' }
   private scroll: ScrollState = initialScroll()
   private recorder: Recorder
   private sending = false
@@ -263,6 +274,7 @@ export class GlassesController {
   }
 
   async start() {
+    swipes.reset()
     try { this.seen = JSON.parse((await this.store.get(SEEN_KEY)) ?? '{}') } catch { this.seen = {} }
     this.bridge.onEvenHubEvent(event => this.onEvent(event))
     this.fleet.subscribe(state => void this.onFleet(state))
@@ -1080,6 +1092,9 @@ export class GlassesController {
   private closeThreadStream() {
     this.openThread?.close()
     this.openThread = null
+    this.openSuggestion?.close()
+    this.openSuggestion = null
+    this.suggestion = null
     clearTimeout(this.renderTimer)
     this.renderTimer = undefined
   }
@@ -1105,6 +1120,12 @@ export class GlassesController {
       if (this.current) this.markSeen(this.machineOf(this.current)?.thread(this.current.id) ?? this.current)
       this.scheduleRender()
     })
+    if (machine.canOperateTasks) {
+      this.openSuggestion = machine.openSuggestion(thread.id, suggestion => {
+        this.suggestion = suggestion
+        this.scheduleRender()
+      })
+    }
     await this.renderThread()
   }
 
@@ -1145,6 +1166,8 @@ export class GlassesController {
       return { text: fitWidth(unseen + what, FULL_W), brightness: BRIGHT }
     }
     if (unseen) return { text: unseen.trim(), brightness: MID }
+    const next = this.nextMessage()
+    if (next) return { text: nextRow(next), brightness: MID }
     return { text: 'hold to talk   ·   tap+hold: hands-free', brightness: DIM }
   }
 
@@ -1475,10 +1498,27 @@ export class GlassesController {
     return alert?.action ? [[MENU_OPEN_ALERT, alert.action === 'usage' ? 'Open Usage' : `Open: ${alert.text.replace(/^\S+\s/, '')}`]] : []
   }
 
-  /** Canned replies in the thread menu: one tap sends the words. */
+  /** What T3 suggests you say next, if the status row has room to show all of it: you see what you send. */
+  private nextMessage(): string | null {
+    if (!this.suggestion || !this.current) return null
+    const text = offered(this.suggestion, this.machineOf(this.current)?.shell.threads.get(this.current.id))
+    return text && fitWidth(nextRow(text), FULL_W - 4) === nextRow(text) ? text : null
+  }
+
+  private async sendSuggestion(id: number) {
+    if (id !== this.suggested.id || this.nextMessage() !== this.suggested.text) return this.showNotice('That suggestion has changed. Nothing was sent.', 3000)
+    await this.sendQuick(this.suggested.text)
+  }
+
+  /** T3's suggestion, then your canned replies: one tap sends the words. */
   private quickMenu(): Array<[number, string]> {
     if (this.hold || this.recorder.busy) return []
-    return this.fleet.state.settings.quickReplies.slice(0, 5).map((text, i) => [MENU_QUICK + i, text])
+    const next = this.nextMessage()
+    if (next && next !== this.suggested.text) this.suggested = { id: MENU_SUGGEST + ((this.suggested.id - MENU_SUGGEST + 1) % SUGGEST_IDS), text: next }
+    return [
+      ...(next ? [[this.suggested.id, `Send: ${next}`] as [number, string]] : []),
+      ...this.fleet.state.settings.quickReplies.slice(0, 5).map((text, i): [number, string] => [MENU_QUICK + i, text]),
+    ]
   }
 
   // --- thread actions ----------------------------------------------------------------------
@@ -1883,6 +1923,8 @@ export class GlassesController {
       } else if (item >= MENU_QUICK && item < MENU_QUICK + 5) {
         const reply = this.fleet.state.settings.quickReplies[item - MENU_QUICK]
         if (reply) void this.sendQuick(reply)
+      } else if (item >= MENU_SUGGEST && item < MENU_SUGGEST + SUGGEST_IDS) {
+        void this.sendSuggestion(item)
       } else if (item === MENU_SETTLE) {
         const thread = this.actionThread()
         if (thread) void this.settleThread(thread)
@@ -1920,6 +1962,8 @@ export class GlassesController {
       }
       return
     }
+    const way = text === T.SCROLL_TOP_EVENT ? 'up' : text === T.SCROLL_BOTTOM_EVENT ? 'down' : null
+    const repeat = way !== null && swipes.repeat(way, Date.now())
     // While a send is counting down: a swipe sends now; tap, then hold cancels. The tap stops the clock
     // so the hold (or Cancel in the menu it opens) cannot lose the race to a short countdown. A double tap
     // does nothing, so one meant for a notification cannot cancel the message by accident.
@@ -2001,9 +2045,11 @@ export class GlassesController {
       return
     }
 
-    if (text === T.SCROLL_TOP_EVENT || text === T.SCROLL_BOTTOM_EVENT) {
-      const up = text === T.SCROLL_TOP_EVENT
+    if (way) {
+      const up = way === 'up'
       const by = this.fleet.state.settings.scrollBy
+      // One swipe is one step. Reading line by line, a repeat only scrolls a little further.
+      if (repeat && !(this.screen === 'thread' && by === 'line')) return
       const pageStep = (up ? -1 : 1) * swipeStep(by, PAGE_ROWS)
       if (this.screen === 'list' && this.onCards) this.swipeCards(up ? -1 : 1)
       else if (this.screen === 'list' && (this.page === 'usage' || this.page === 'tasks')) {

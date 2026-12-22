@@ -15,6 +15,11 @@ Faded (h3cz) — voice countdown cancellation, captured destinations and tests.
 Upstream PR 5, commit d4e73aa. See also h3cz/t3-g2 NOTICE.
 tootster — Markdown table layout adapted from src/glasses/g2text.ts.
 tootster/t3-g2 commit 865ad20.
+Nick Schirmer (sousyllc) — ignoring repeated swipe reports, adapted from
+GlanceCode (sousyllc/glancecode commit f2b63b3), MIT, Copyright (c) 2026
+Sousy LLC. See docs/notices/glancecode.txt.
+willgosnold (t3ven-realities) — the idea of offering T3 Code's
+suggested reply on the glasses. No code used.
 
 Instrument Sans — the phone app's font, by The Instrument Sans Project Authors,
 SIL Open Font License 1.1. See docs/notices/instrument-sans.txt.

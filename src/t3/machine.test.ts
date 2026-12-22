@@ -335,3 +335,36 @@ describe('connection test', () => {
     expect(steps[3]).toContain('read-only')
   })
 })
+
+describe('suggested next message', () => {
+  const NEXT = 'orchestration.subscribePromptSuggestion'
+
+  it('follows T3 while the setting is on, and stops when the thread closes', async () => {
+    const { server, machine } = setup()
+    server.handlers['server.getConfig'] = () => ({ settings: { promptSuggestionsEnabled: true } })
+    const seen = vi.fn()
+    const open = machine.openSuggestion('a', seen)
+    await settle()
+    server.push(NEXT, { runId: 'r1', text: 'commit this' }, null)
+    expect(seen.mock.calls).toEqual([[{ runId: 'r1', text: 'commit this' }], [null]])
+    expect(server.calls.find(c => c.tag === NEXT)?.payload).toEqual({ threadId: 'a' })
+    open.close()
+    await settle(20_000)
+    expect(server.socketFor(NEXT)).toBeUndefined()
+  })
+
+  it('never asks a server that has it off or is too old to know it', async () => {
+    const { server, machine } = setup()
+    machine.openSuggestion('a', vi.fn())
+    await settle(20_000)
+    expect(server.calls.some(c => c.tag === NEXT)).toBe(false)
+  })
+
+  it('does not subscribe for a thread closed before the server answered', async () => {
+    const { server, machine } = setup()
+    server.handlers['server.getConfig'] = () => ({ settings: { promptSuggestionsEnabled: true } })
+    machine.openSuggestion('a', vi.fn()).close()
+    await settle()
+    expect(server.calls.some(c => c.tag === NEXT)).toBe(false)
+  })
+})

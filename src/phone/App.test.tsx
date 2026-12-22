@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Fleet } from '../fleet'
 import { browserStore } from '../store'
+import { swipes } from '../glasses/swipes'
 import { App } from './App'
 
 const net = { fetch: vi.fn(async () => { throw new Error('Unexpected network access') }), WebSocket, inEven: false }
@@ -89,6 +90,17 @@ describe('phone in demo mode', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Help' }))
     expect(screen.getByText('Tap, then hold')).toBeTruthy()
     expect(screen.getByRole('link', { name: /GitHub/ }).getAttribute('href')).toContain('github.com/astorrer/threadlens')
+  })
+
+  it('shows under Help how the glasses report swipes', async () => {
+    swipes.reset()
+    await open()
+    fireEvent.click(screen.getByText('Try the demo'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Help' }))
+    expect(screen.getByText('Swipe on the glasses to see it here.')).toBeTruthy()
+    act(() => { swipes.repeat('down', 1000); swipes.repeat('down', 1080) })
+    expect(screen.getByText('Down · repeat')).toBeTruthy()
+    expect(screen.getByText('80 ms later')).toBeTruthy()
   })
 
   it('goes back to the home screen with the arrow', async () => {

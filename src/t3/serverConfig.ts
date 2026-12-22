@@ -9,6 +9,8 @@ export interface ServerConfig {
   models: ModelOption[]
   defaultModel: { instanceId: string; model: string } | null
   defaultRuntimeMode: string | null
+  /** T3 suggests your next message. Servers too old to do so leave the setting out. */
+  suggestions: boolean
 }
 
 interface RawProvider {
@@ -21,7 +23,7 @@ interface RawProvider {
 
 interface RawConfig {
   providers?: RawProvider[]
-  settings?: { defaultModelSelection?: { instanceId: string; model: string }; defaultRuntimeMode?: string }
+  settings?: { defaultModelSelection?: { instanceId: string; model: string }; defaultRuntimeMode?: string; promptSuggestionsEnabled?: boolean }
 }
 
 /** Only providers a thread could actually start on: enabled and installed. */
@@ -43,5 +45,6 @@ export function parseServerConfig(raw: RawConfig): ServerConfig {
     models,
     defaultModel: dm ? { instanceId: dm.instanceId, model: dm.model } : null,
     defaultRuntimeMode: raw.settings?.defaultRuntimeMode ?? null,
+    suggestions: raw.settings?.promptSuggestionsEnabled === true,
   }
 }
