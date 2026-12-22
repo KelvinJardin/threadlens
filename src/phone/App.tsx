@@ -1,3 +1,4 @@
+import icon from '../../assets/icon.png'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { StatusDot } from 'even-toolkit/web/status-dot'
 import type { Fleet, FleetState } from '../fleet'
@@ -61,7 +62,7 @@ export function App({ fleet }: { fleet: Fleet }) {
     <div className="min-h-screen bg-bg max-w-xl mx-auto">
       <div className="sticky top-0 z-40 bg-bg px-3 pt-4">
         <header className="flex items-center justify-between px-1">
-          <h1 className="text-[24px] tracking-[-0.72px] font-normal m-0">T3 Code</h1>
+          <h1 className="flex items-center gap-2 text-[24px] tracking-[-0.72px] font-normal m-0"><img src={icon} width="24" height="24" alt="" />Thread Lens</h1>
           <span className="flex items-center gap-2 text-[13px] text-text-dim">
             <StatusDot connected={state.machines.length > 0 && live === state.machines.length} />
             {state.phase === 'loading' ? 'Starting…' : status}
@@ -99,7 +100,7 @@ export function App({ fleet }: { fleet: Fleet }) {
 
         {/* Always-present space so the last fields can scroll up above the keyboard, and a way to help. */}
         <footer className="mt-12 pb-[60vh] px-1 text-[13px] text-text-dim">
-          <p className="m-0">Open source. Help make this better:</p>
+          <p className="m-0">Based on T3 Code G2 by Raj Sharma. Contribute on GitHub.</p>
           <a href={REPO_URL} target="_blank" rel="noreferrer" className="text-text underline break-all">{REPO_URL.replace(/^\w+:\/\//, '')}</a>
         </footer>
       </main>

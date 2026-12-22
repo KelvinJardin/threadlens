@@ -1,0 +1,21 @@
+Thread Lens · github.com/astorrer/threadlens
+An independent T3 Code client for Even Realities G2.
+
+Based on T3 Code G2 by Raj Sharma (xrehpicx/t3-g2), MIT.
+Copyright (c) 2026 Raj Sharma. See LICENSE for permission and warranty terms.
+
+Aaron Storrer (astorrer) — pairing safeguards, machine and project selection,
+connection handling and Thread Lens integration. Upstream PRs 3 and 4.
+Kelvin Jardin (KelvinJardin) — project picker idea, transcription, Dashboard
+widget, machine toggles, page scrolling and pinning. Upstream PRs 2 and 6–9,
+KelvinJardin/t3-g2 commit b8c9182.
+Seth Rose (TheSethRose) — settle, undo, snooze and stop actions and tests.
+TheSethRose/t3-g2 commit d672e1a.
+Faded (h3cz) — voice countdown cancellation, captured destinations and tests.
+Upstream PR 5, commit d4e73aa. See also h3cz/t3-g2 NOTICE.
+tootster — Markdown table layout adapted from src/glasses/g2text.ts.
+tootster/t3-g2 commit 865ad20.
+
+T3 Code belongs to T3 Tools Inc. Even Realities, Even G2 and Even Hub
+belong to Even Realities. Product names identify compatibility. No endorsement
+by these companies or the upstream authors is implied.

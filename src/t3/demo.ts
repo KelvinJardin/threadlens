@@ -123,7 +123,7 @@ export class DemoMachine extends Machine {
       shell: thread('d4', 'Why did CI get slow?', 'completed', 'web', 5 * 60 * MIN),
       messages: [
         message('user', 'CI builds went from 4 to 11 minutes this week. Why?', 6 * 60 * MIN),
-        message('assistant', 'The Docker cache key changed on Monday, so every job rebuilds the base image. Restoring the old key brings builds back to about 4 minutes.', 5 * 60 * MIN),
+        message('assistant', 'The Docker cache key changed on Monday.\n\n| Build | Time | Cache |\n| --- | --- | --- |\n| Monday | 11 min | Miss |\n| Today | 4 min | Hit |\n\nRestoring the old key saved 7 minutes.', 5 * 60 * MIN),
       ],
       steps: [],
     })

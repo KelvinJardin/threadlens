@@ -1,9 +1,8 @@
+import { uuid } from '../uuid'
 import type { Net } from '../net'
 import { canOperate, ReadOnlyError } from './launch'
 import { rpc } from './rpc'
 import type { Session } from './session'
-
-import { uuid } from "../uuid"
 
 /** 08:00 local time on the next calendar day: what Snooze on the list does. */
 export function snoozeUntilTomorrow(now: Date): string {

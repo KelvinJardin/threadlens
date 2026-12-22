@@ -21,6 +21,7 @@ if (personal && existsSync('.env.personal.local')) {
   network.whitelist = [...new Set([...network.whitelist, ...all])]
 }
 
+writeFileSync('dist/LICENSE.txt', readFileSync('LICENSE', 'utf8') + '\n' + readFileSync('NOTICE', 'utf8') + '\n' + readFileSync('docs/notices/h3cz.txt', 'utf8').replaceAll('https://', ''))
 mkdirSync('build', { recursive: true })
 writeFileSync('build/app.json', JSON.stringify(manifest, null, 2) + '\n')
 console.log(`whitelist (${personal ? 'personal' : 'public'}):`, network.whitelist.join(' '))

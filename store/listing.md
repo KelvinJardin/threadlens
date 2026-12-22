@@ -20,6 +20,9 @@
 9. `9-chats.png`: every other open chat
 10. `10-usage-accounts.png`: each account's limits and when it comes back
 11. `11-tasks.png`: scheduled tasks, run or pause from the glasses
+12. `12-thread-actions.png` — pin, settle or stop a thread
+13. `13-table.png` — a reply with a table
+14. `14-new-thread.png` — choose a project for a new thread
 
 **Icon (24×24, monochrome):** `assets/icon.png`
 
@@ -34,9 +37,9 @@ Thread Lens shows your T3 Code threads live: which agents are working, what each
 - Dashboard: what needs you (allow or deny an approval from there), what is running, machines, spend, limits
 - Your own pages: tell a thread what to show and it builds the page, charts too, and keeps it fresh
 - Short alerts when a thread needs you, finishes or fails, or a limit runs low; a daily spend budget. All optional
-- Answer questions and approvals by tapping or speaking; quick replies from the menu
+- Speak answers to questions and tap to review approvals; quick replies from the menu
 - Start a new thread by voice with the defaults you set on your phone
-- Several machines at once; hands-free recording; cancel a voice message before it sends
+- Pin, settle, snooze or stop a thread from the glasses menu
 
 Thread Lens connects only to T3 Code servers you run yourself (T3 Code is free and open source). Run the pairing command shown in Machines and enter the code. It prefers Tailscale and can switch to a separately paired T3 Connect address. It has no servers, accounts or analytics of its own.
 
@@ -50,15 +53,15 @@ An independent client; not affiliated with T3 Tools or Even Realities.
 
 **Policy:** https://github.com/astorrer/threadlens/blob/main/PRIVACY.md
 
-**Access permissions:** Microphone (voice messages, only while you hold the touchpad), Local network (your own T3 server)
+**Access permissions:** Microphone (push-to-talk and hands-free recording), network (your paired T3 servers)
 
 **Data collection:** AI technology used. Your messages and voice recordings are sent to your own T3 Code server, where your AI coding agent processes them.
 
-**Third-party services:** None. The app talks only to T3 Code servers you pair.
+**Connections** — Traffic to a paired T3 Connect address passes through the managed tunnel.
 
-## Release notes (first version)
+## Release notes (0.3.0)
 
-See your pinned T3 Code threads live on your glasses, answer your agents' questions, and talk to them by voice.
+Manage threads from the glasses, pause a voice countdown with a tap, and read tables as labelled rows. Pair a second address for optional T3 Connect fallback.
 
 ## Reviewer notes
 

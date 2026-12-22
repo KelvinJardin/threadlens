@@ -247,11 +247,11 @@ export class GlassesController {
   // --- state -------------------------------------------------------------------------------
 
   private async onFleet(state: FleetState) {
-    if (state.phase === 'loading') return this.showMessage('T3 Code', 'Connecting...')
+    if (state.phase === 'loading') return this.showMessage('Thread Lens', 'Connecting...')
     if (state.phase === 'unpaired') {
       this.closeThreadStream()
       this.screen = 'status'
-      return this.showMessage('T3 Code', 'Not connected.\n\nOpen this app on your phone\nand pair it with your T3 Code machine.\n\nTap to try the demo.')
+      return this.showMessage('Thread Lens', 'Not connected.\n\nOpen this app on your phone\nand pair it with your T3 Code machine.\n\nTap to try the demo.')
     }
     if (!this.page || !state.settings.pages.includes(this.page)) this.page = state.settings.startPage
     this.pinnedList = state.threads
@@ -269,7 +269,7 @@ export class GlassesController {
     const unreachable = state.machines.length > 0 && state.machines.every(m => m.link !== 'live' && m.error)
     if (unreachable && !state.threads.length) {
       this.screen = 'status'
-      return this.showMessage('T3 Code', `Can't reach your machine.\n\n${state.machines[0]?.error ?? ''}\nRetrying...`)
+      return this.showMessage('Thread Lens', `Can't reach your machine.\n\n${state.machines[0]?.error ?? ''}\nRetrying...`)
     }
     if (this.screen !== 'list') { this.screen = 'list'; this.layout = '' }
     return this.renderList()
@@ -467,6 +467,8 @@ export class GlassesController {
     // The list has no status row: a notice (a discarded voice message, a failed send) or the voice-send
     // state borrows the header so it is not lost on Pinned or Chats.
     const transient = this.recorder.busy || this.sending || this.hold || this.notice ? this.statusRow(false).text : undefined
+    const selected = this.threadAt(rows, cursor)
+    const actions = selected && this.machineOf(selected)?.canOperateTasks ? listActionItems() : []
     const head = this.headerBoxes(left, transient)
     return this.draw(`list:${bar.thumb ? 'bar' : 'nobar'}:${head.key}`, [
       ...head.boxes,
@@ -474,7 +476,7 @@ export class GlassesController {
       { slot: 'body', x: 0, y: rowY(1), w: width, h: rowsH(LIST_ROWS), text: dim, brightness: 1 },
       { slot: 'selected', x: 0, y: rowY(1), w: width, h: rowsH(LIST_ROWS), text: bright, brightness: BRIGHT },
       ...(bar.thumb ? this.barBoxes(bar, rowY(1), rowsH(LIST_ROWS)) : []),
-    ], listMenu(this.alertMenu(), this.undoMenu(), this.threadAt(rows, cursor) ? listActionItems() : [], this.pageMenu(), [[MENU_JUMP_TOP, 'Jump to top'], [MENU_NEW_PAGE, 'New page by voice']]))
+    ], listMenu(this.alertMenu(), this.undoMenu(), actions, this.pageMenu(), [[MENU_JUMP_TOP, 'Jump to top'], [MENU_NEW_PAGE, 'New page by voice']]))
   }
 
   // --- pages -------------------------------------------------------------------------------
@@ -1014,6 +1016,7 @@ export class GlassesController {
     if (!this.current) return
     const thread = this.current
     const busy = isBusy(thread.status)
+    const actions = this.machineOf(thread)?.canOperateTasks ? threadActionItems(busy) : []
     const rows = THREAD_BODY_ROWS
     const lines = this.chat()
     this.scroll = contentChanged(this.scroll, lines.length, rows)
@@ -1036,7 +1039,7 @@ export class GlassesController {
       { slot: 'body', x: 0, y: rowY(1), w: TEXT_W, h: rowsH(rows), text: loading ? 'Loading…' : bottomAnchor(view.lines, rows) || 'No messages yet.', brightness: MID },
       ...this.barBoxes(bar, rowY(1), rowsH(rows)),
       { slot: 'status', x: 0, y: rowY(1 + rows), w: FULL_W, h: rowsH(1), text: fitWidth(status.text, FULL_W - 4), brightness: status.brightness },
-    ], fitMenu([...this.voiceMenu(), ...this.alertMenu(), ...this.undoMenu(), ...this.pinMenu(), ...threadActionItems(busy)], this.quickMenu()))
+    ], fitMenu([...this.voiceMenu(), ...this.alertMenu(), ...this.undoMenu(), ...this.pinMenu(), ...actions], this.quickMenu()))
   }
 
   // --- answering ---------------------------------------------------------------------------
@@ -1540,7 +1543,7 @@ export class GlassesController {
     const target = this.voiceTarget()
     if (!target) return this.showNotice('This thread is no longer available.')
     this.queued = target
-    const deliver = async () => {
+    try {
       // A grace period to change your mind (set on the phone; 0 sends at once). A swipe sends now; tap, then
       // hold cancels (as does Cancel voice send in the menu that gesture opens). A tap with nothing after it
       // discards the message once the wait limit passes, so a stray tap cannot leave it queued for ever.
@@ -1575,13 +1578,11 @@ export class GlassesController {
         this.heard = null
         await this.showNotice(error, 8000)
       }
-    }
-    try {
-      await deliver()
     } finally {
       if (this.queued === target) { this.queued = null; this.heard = null }
     }
   }
+
   /** Where a voice message recorded on this screen goes, or null if there is nowhere to send it. */
   private voiceTarget(): VoiceTarget | null {
     if (this.screen === 'compose') {

@@ -38,7 +38,8 @@ const speech = () => {
   return pcm
 }
 
-function setup(sendDelay = 3) {
+function setup(sendDelay = 3, transcribe: () => Promise<string | null> = async () => null) {
+  const sendText = vi.fn(async (_thread: { id: string }, _text: string) => {})
   const threads = new Map<string, PinnedThread>([['a', threadOf('a', 'Thread A')], ['b', threadOf('b', 'Thread B')]])
   const sendVoice = vi.fn(async (_thread: { id: string }, _wav: Uint8Array, _prompt: string) => {})
   /** New threads, by the machine that launched them, with the settings each launch was given. */
@@ -51,7 +52,7 @@ function setup(sendDelay = 3) {
     projects: () => projects,
     config: () => Promise.reject(new Error('offline')),
     sendVoice,
-    transcribe: async () => null,
+    transcribe, sendText,
     launch: (input: { settings: { projectId: string; model: string; runtimeMode: string } }) => launch(id, input),
   })
   const machine = makeMachine('m1', 'Box', [{ id: 'p1', title: 'Project One' }])
@@ -112,7 +113,7 @@ function setup(sendDelay = 3) {
     audio: () => send({ audioEvent: { audioPcm: speech() } } as EvenHubEvent),
   }
   return {
-    controller, peek, threads, sendVoice, launch, input, state,
+    controller, peek, threads, sendVoice, sendText, launch, input, state,
     holdSettingsSave(during: () => Promise<void>) {
       const save = saveSettings
       saveSettings = async patch => { await during(); await save(patch) }
@@ -131,6 +132,33 @@ function setup(sendDelay = 3) {
 describe('voice send grace period, through the controller', () => {
   beforeEach(() => vi.useFakeTimers())
   afterEach(() => vi.useRealTimers())
+
+  it('keeps a transcript on its original thread while the phone changes threads', async () => {
+    const g = setup(3, async () => 'Fix the flaky test')
+    await g.start()
+    await g.openFromPhone('a')
+    await g.record()
+    await g.openFromPhone('b')
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(g.sendText).toHaveBeenCalledTimes(1)
+    expect(g.sendText.mock.calls[0][0].id).toBe('a')
+    expect(g.sendText.mock.calls[0][1]).toContain('Fix the flaky test')
+    expect(g.sendVoice).not.toHaveBeenCalled()
+  })
+
+  it('waits for confirmation if transcription completes after a tap stops delivery', async () => {
+    const g = setup(1, () => new Promise(resolve => setTimeout(() => resolve('cancel this'), 2000)))
+    await g.start()
+    await g.openFromPhone('a')
+    await g.record()
+    await vi.advanceTimersByTimeAsync(1200)
+    await g.input.tap()
+    await vi.advanceTimersByTimeAsync(1200)
+    await g.input.longPress()
+    await vi.advanceTimersByTimeAsync(61000)
+    expect(g.sendText).not.toHaveBeenCalled()
+    expect(g.sendVoice).not.toHaveBeenCalled()
+  })
 
   it('without any input, the countdown sends once to the thread it was recorded in', async () => {
     const g = setup()
