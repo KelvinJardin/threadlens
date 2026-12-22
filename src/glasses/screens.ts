@@ -3,7 +3,7 @@ import { isDenyDecision } from './decisions'
 import { charWidth, fitWidth, LINE_PX, SAFETY_PX, textWidth, wrapWidth } from './font'
 import { FIT_NOTE_START, type ListField } from '../settings'
 import type { Glance } from '../t3/machine'
-import { isBusy } from '../t3/pinned'
+import { byProject, isAsking, isBusy, NO_PROJECT } from '../t3/pinned'
 import type { PinnedThread, ThreadMessage, ThreadStatus } from '../t3/types'
 
 /**
@@ -107,9 +107,9 @@ export function listDetail(fields: readonly ListField[], t: PinnedThread, glance
   return parts.filter(Boolean).join(' · ')
 }
 
-/** The divider before the threads that are not pinned. Not selectable. */
+/** A heading in the list, such as the one before the threads that are not pinned. Not selectable. */
 export const SEP_KEY = 'sep'
-export const SEP_ROW: ListRow = { key: SEP_KEY, mark: 'sep', title: '── Other threads ──', side: '', detail: '' }
+const headingRow = (title: string): ListRow => ({ key: SEP_KEY, mark: 'sep', title: `── ${fitWidth(title, 320)} ──`, side: '', detail: '' })
 
 /** Threads waiting on you first, then ones with a new reply, then the rest. Each group keeps its order. */
 export function attentionFirst(threads: PinnedThread[], unread: (t: PinnedThread) => boolean): PinnedThread[] {
@@ -118,6 +118,29 @@ export function attentionFirst(threads: PinnedThread[], unread: (t: PinnedThread
     return mark === 'ask' ? 0 : mark === 'new' ? 1 : 2
   }
   return threads.map((t, i) => ({ t, i, r: rank(t) })).sort((a, b) => a.r - b.r || a.i - b.i).map(x => x.t)
+}
+
+/** The list's threads in order, and the headings: each goes before the thread at that index. */
+export interface ThreadOrder { threads: PinnedThread[]; headings: Map<number, string> }
+
+/**
+ * Pinned threads, then the rest, each with what needs you and what is new on top. Grouped by project,
+ * everything that needs you comes first, then the pinned threads, then each project under its name.
+ */
+export function orderThreads(pinned: PinnedThread[], others: PinnedThread[], unread: (t: PinnedThread) => boolean, grouped: boolean): ThreadOrder {
+  if (!grouped) {
+    return {
+      threads: [...attentionFirst(pinned, unread), ...attentionFirst(others, unread)],
+      headings: new Map(pinned.length && others.length ? [[pinned.length, 'Other threads']] : []),
+    }
+  }
+  const threads = [...pinned.filter(isAsking), ...others.filter(isAsking), ...attentionFirst(pinned.filter(t => !isAsking(t)), unread)]
+  const headings = new Map<number, string>()
+  for (const group of byProject(others.filter(t => !isAsking(t)))) {
+    headings.set(threads.length, group.project || NO_PROJECT)
+    threads.push(...attentionFirst(group.threads, unread))
+  }
+  return { threads, headings }
 }
 
 export const NEW_ROW: ListRow = { key: 'new', mark: 'add', title: 'New thread', side: '', detail: '' }
@@ -132,11 +155,14 @@ export function buildRows(
   now: number,
   detail: (t: PinnedThread) => string = () => '',
   loaded: number = PAGE_SIZE,
-  /** Threads from this index on are not pinned; a divider goes before the first one that is loaded, if any are pinned. */
-  split: number = threads.length,
+  /** Headings by the index of the thread they go before. One shows once that thread is loaded. */
+  headings: Map<number, string> = new Map(),
 ): ListRow[] {
-  const rows = threads.slice(0, loaded).map(t => threadRow(t, unread(t), now, detail(t)))
-  return [NEW_ROW, ...(split > 0 && rows.length > split ? [...rows.slice(0, split), SEP_ROW, ...rows.slice(split)] : rows)]
+  return [NEW_ROW, ...threads.slice(0, loaded).flatMap((t, i) => {
+    const heading = headings.get(i)
+    const row = threadRow(t, unread(t), now, detail(t))
+    return heading === undefined ? [row] : [headingRow(heading), row]
+  })]
 }
 
 /** How many threads to have loaded once the cursor is on row `cursor` (row 0 is `+ New thread`). */

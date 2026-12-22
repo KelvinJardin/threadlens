@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ListItem } from 'even-toolkit/web/list-item'
 import type { Fleet, FleetState } from '../../fleet'
+import { byProject, isAsking, NO_PROJECT } from '../../t3/pinned'
 import type { PinnedThread } from '../../t3/types'
 import { Section, ThreadRow, useTick, type Toast } from '../ui'
 
@@ -46,10 +47,17 @@ export function ThreadsTab({ fleet, state, onToast }: { fleet: Fleet; state: Fle
       }
     }
   }
+  const needYou = state.others.filter(isAsking)
+  const others = state.settings.groupByProject && state.others.length
+    ? [
+        ...(needYou.length ? [{ title: 'Needs you', threads: needYou }] : []),
+        ...byProject(state.others.filter(t => !isAsking(t))).map(g => ({ title: g.project || NO_PROJECT, threads: g.threads })),
+      ]
+    : [{ title: 'Other threads', threads: state.others }]
   return (
     <>
       <ThreadList title="Pinned" note="Tap a thread to open it on your glasses." empty="Pin a thread below, or in T3, to keep it at the top here and on your glasses." threads={state.threads} multi={multi} pinned onOpen={open} pin={t => pin(t, false)} />
-      <ThreadList title="Other threads" empty="No other open threads." threads={state.others} multi={multi} pinned={false} onOpen={open} pin={t => pin(t, true)} />
+      {others.map((g, i) => <ThreadList key={`${i}:${g.title}`} title={g.title} empty="No other open threads." threads={g.threads} multi={multi} pinned={false} onOpen={open} pin={t => pin(t, true)} />)}
     </>
   )
 }

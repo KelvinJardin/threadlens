@@ -105,6 +105,11 @@ describe('settings', () => {
     expect(normalizeSettings({ perModelLimits: false }).perModelLimits).toBe(false)
     expect(normalizeSettings({ perModelLimits: 'no' }).perModelLimits).toBe(true)
   })
+  it('groups threads by project only when switched on', () => {
+    expect(normalizeSettings({}).groupByProject).toBe(false)
+    expect(normalizeSettings({ groupByProject: true }).groupByProject).toBe(true)
+    expect(normalizeSettings({ groupByProject: 'yes' }).groupByProject).toBe(false)
+  })
   it('defaults to comfortable density and keeps compact', () => {
     expect(normalizeSettings({}).density).toBe('comfortable')
     expect(normalizeSettings({ density: 'compact' }).density).toBe('compact')

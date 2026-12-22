@@ -42,6 +42,15 @@ describe('phone in demo mode', () => {
     expect(screen.getByText('Onboarding email copy')).toBeTruthy()
   })
 
+  it('lists the other threads by project when asked', async () => {
+    const fleet = await open()
+    fireEvent.click(screen.getByText('Try the demo'))
+    expect(await screen.findByText('Other threads')).toBeTruthy()
+    await fleet.updateSettings({ groupByProject: true })
+    await waitFor(() => expect(screen.queryByText('Other threads')).toBeNull())
+    expect(screen.getByText('storefront')).toBeTruthy()
+  })
+
   it('persists alert preferences and the open screen after reopening', async () => {
     const fleet = await open()
     fireEvent.click(screen.getByText('Try the demo'))

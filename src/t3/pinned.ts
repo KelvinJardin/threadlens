@@ -69,3 +69,11 @@ export const isAsking = (t: Pick<PinnedThread, 'needsInput' | 'status'>) => t.ne
 export function askingFirst<T extends Pick<PinnedThread, 'needsInput' | 'status'>>(threads: T[]): T[] {
   return [...threads.filter(isAsking), ...threads.filter(t => !isAsking(t))]
 }
+
+/** Threads by project name, projects in the order their first thread comes. Threads with no project go last. */
+export function byProject(threads: PinnedThread[]): Array<{ project: string; threads: PinnedThread[] }> {
+  const groups = new Map<string, PinnedThread[]>()
+  for (const t of threads) groups.set(t.project, [...(groups.get(t.project) ?? []), t])
+  return [...groups].map(([project, list]) => ({ project, threads: list })).sort((a, b) => Number(!a.project) - Number(!b.project))
+}
+export const NO_PROJECT = 'No project'

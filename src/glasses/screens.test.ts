@@ -160,7 +160,7 @@ describe('live indicators', () => {
 
 import { DEFAULT_VOICE_PROMPT } from '../config'
 import { DEFAULT_VOICE_NOTE, fitNote, spokenText, voiceText } from '../settings'
-import { approvalView, buildRows, choiceLayers, choiceStart, DONE_KEY, loadedFor, PAGE_SIZE, questionView } from './screens'
+import { approvalView, buildRows, orderThreads, choiceLayers, choiceStart, DONE_KEY, loadedFor, PAGE_SIZE, questionView } from './screens'
 
 describe('answer screens', () => {
   const q = { header: 'Library', question: 'Which charting library should we use?', options: [{ label: 'Recharts', description: '98 kB' }, { label: 'Visx' }] }
@@ -346,14 +346,26 @@ describe('ordering and the other-chats section', () => {
   })
   it('puts a divider before the threads that are not pinned, once they are loaded', () => {
     const list = ['a', 'b', 'c', 'd'].map(id => named(id))
-    const keys = (loaded: number) => buildRows(list, () => false, NOW, undefined, loaded, 2).map(r => r.key.split(':').pop())
+    const keys = (loaded: number) => buildRows(list, () => false, NOW, undefined, loaded, new Map([[2, 'Other threads']])).map(r => r.key.split(':').pop())
     expect(keys(10)).toEqual(['new', 'a', 'b', SEP_KEY, 'c', 'd'])
     expect(keys(2)).toEqual(['new', 'a', 'b']) // not reached yet
-    expect(buildRows(list, () => false, NOW, undefined, 10, 0)).toHaveLength(5) // nothing pinned: no divider
-    expect(buildRows(list, () => false, NOW)).toHaveLength(5) // no split given: no divider
+    expect(orderThreads([], list, () => false, false).headings.size).toBe(0) // nothing pinned: no divider
+    expect(orderThreads(list.slice(0, 2), list.slice(2), () => false, false).headings).toEqual(new Map([[2, 'Other threads']]))
+  })
+  it('groups the rest by project when asked: what needs you, then pinned, then each project', () => {
+    const others = [named('w1', { project: 'web' }), named('n', { project: '' }), named('a1', { project: 'api' }), named('w2', { project: 'web' }), named('ask', { project: 'api', needsInput: true })]
+    const pinned = [named('p'), named('pask', { needsInput: true })]
+    const { threads, headings } = orderThreads(pinned, others, t => t.id === 'w2', true)
+    expect(threads.map(t => t.id)).toEqual(['pask', 'ask', 'p', 'w2', 'w1', 'a1', 'n'])
+    expect([...headings]).toEqual([[3, 'web'], [5, 'api'], [6, 'No project']])
+  })
+  it('keeps a long project name on one line, both ends of the heading showing', () => {
+    const rows = buildRows([named('a')], () => false, NOW, undefined, 10, new Map([[0, 'long name '.repeat(20)]]))
+    const line = listLayers(rows, 0, 0, 500).dim.split('\n')[1]
+    expect(line).toMatch(/^── .*… ──$/)
   })
   it('draws the divider as a label with no mark', () => {
-    const rows = buildRows(['a', 'b'].map(id => named(id)), () => false, NOW, undefined, 10, 1)
+    const rows = buildRows(['a', 'b'].map(id => named(id)), () => false, NOW, undefined, 10, new Map([[1, 'Other threads']]))
     const { dim } = listLayers(rows, 0, 0, 500)
     expect(dim.split('\n')[2]).toBe('── Other threads ──')
   })
