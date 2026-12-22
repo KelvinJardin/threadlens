@@ -42,10 +42,10 @@ describe('phone in demo mode', () => {
     expect(screen.getByText('Onboarding email copy')).toBeTruthy()
   })
 
-  it('persists alert preferences and the selected tab after reopening', async () => {
+  it('persists alert preferences and the open screen after reopening', async () => {
     const fleet = await open()
     fireEvent.click(screen.getByText('Try the demo'))
-    fireEvent.click(await screen.findByRole('tab', { name: 'Alerts' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Alerts' }))
     const getSwitch = () => screen.getByRole('switch', { name: 'A thread fails' })
     const initial = fleet.state.settings.alerts.failed
     fireEvent.click(getSwitch())
@@ -54,6 +54,17 @@ describe('phone in demo mode', () => {
     const next = await open()
     expect(next.state.settings.alerts.failed).toBe(!initial)
     expect(getSwitch().getAttribute('aria-checked')).toBe(String(!initial))
+  })
+
+  it('goes back to the home screen with the arrow', async () => {
+    await open()
+    fireEvent.click(screen.getByText('Try the demo'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Display' }))
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Display')
+    expect(screen.queryByText('Pinned')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    await screen.findByText('Pinned')
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Thread Lens')
   })
 
   it('shows minimal scopes and supports read-only pairing without submitting', async () => {

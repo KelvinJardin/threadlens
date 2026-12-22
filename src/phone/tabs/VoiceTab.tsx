@@ -1,13 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Button } from 'even-toolkit/web/button'
 import { Input } from 'even-toolkit/web/input'
-import { Select } from 'even-toolkit/web/select'
 import { SEND_DELAYS } from '../../audio/hold'
 import type { Fleet, FleetState } from '../../fleet'
 import { DEFAULT_QUICK_REPLIES, DEFAULT_SETTINGS, MAX_QUICK_REPLIES, MAX_QUICK_REPLY, REPLY_FIT, RUNTIME_MODES, type RuntimeMode } from '../../settings'
 import { SCRATCH } from '../../t3/launch'
 import type { ServerConfig } from '../../t3/serverConfig'
-import { GrowingTextarea, Row, Section, ToggleRow } from '../ui'
+import { GrowingTextarea, ResetButton, Row, Section, Select, ToggleRow } from '../ui'
 
 /** The canned replies offered in the thread menu on the glasses. Saved a moment after you stop typing. */
 function QuickReplies({ fleet, saved }: { fleet: Fleet; saved: string[] }) {
@@ -23,8 +22,8 @@ function QuickReplies({ fleet, saved }: { fleet: Fleet; saved: string[] }) {
   return (
     <Section
       label="Quick replies"
-      note={`In a thread on the glasses, tap then hold opens the menu: pick one and it is sent as a message. Up to ${MAX_QUICK_REPLIES}, short enough for the menu. Empty hides them.`}
-      action={items.join() !== DEFAULT_QUICK_REPLIES.join() && <Button size="sm" variant="ghost" onClick={() => setItems([...DEFAULT_QUICK_REPLIES])}>Reset to default</Button>}
+      note={`Up to ${MAX_QUICK_REPLIES}, in the menu of each thread on the glasses.`}
+      action={items.join() !== DEFAULT_QUICK_REPLIES.join() && <ResetButton onClick={() => setItems([...DEFAULT_QUICK_REPLIES])} />}
     >
       {items.map((text, i) => (
         <div key={i} className="bg-surface px-4 py-2 flex items-center gap-3">
@@ -88,12 +87,12 @@ export function VoiceTab({ fleet, state }: { fleet: Fleet; state: FleetState }) 
       <Section label="Voice messages">
         <ToggleRow
           label="Transcribe on my T3 machine"
-          hint="Your T3 server turns what you say into text with its own speech model (Settings → Voice in T3), and the text is sent as your message. Nothing goes to Even AI or the agent's model. Off, or if the server can't, the recording is sent for the agent to transcribe."
+          hint="Uses the speech model on your T3 server (Settings → Voice in T3). If this is off or fails, the agent gets the recording instead."
           checked={s.transcribeOnServer}
           onChange={transcribeOnServer => void fleet.updateSettings({ transcribeOnServer })}
         />
-        <Row label="Time to cancel" hint="After you release, wait this long before sending. Swipe to send straight away; tap, then hold, to cancel.">
-          <Select
+        <Row label="Time to cancel" hint="Swipe to send sooner. Tap, then hold, to cancel.">
+          <Select title="Time to cancel"
             value={String(s.sendDelay)}
             options={SEND_DELAYS.map(v => ({ value: String(v), label: v === 0 ? 'Send right away' : `${v} second${v === 1 ? '' : 's'}` }))}
             onValueChange={v => void fleet.updateSettings({ sendDelay: Number(v) })}
@@ -105,8 +104,8 @@ export function VoiceTab({ fleet, state }: { fleet: Fleet; state: FleetState }) 
 
       <Section
         label="Added to voice messages"
-        action={note !== DEFAULT_SETTINGS.voiceNote && <Button size="sm" variant="ghost" onClick={() => setNote(DEFAULT_SETTINGS.voiceNote)}>Reset to default</Button>}
-        note={`Sent after what you say, so the agent knows how you read its reply. {lines} and {chars} become how much fits your glasses (now ${fit.lines} lines, ${fit.chars} characters, from the Display tab's density). The glasses hide it again. Leave it empty to send only your words.`}
+        action={note !== DEFAULT_SETTINGS.voiceNote && <ResetButton onClick={() => setNote(DEFAULT_SETTINGS.voiceNote)} />}
+        note={`Tells the agent how to write for the glasses. {lines} and {chars} become what fits: now ${fit.lines} lines, ${fit.chars} characters. Leave it empty to send only your words.`}
       >
         <div className="bg-surface p-3">
           <GrowingTextarea value={note} onChange={e => setNote(e.target.value)} rows={4} spellCheck={false} aria-label="Text added to voice messages" />
@@ -115,8 +114,8 @@ export function VoiceTab({ fleet, state }: { fleet: Fleet; state: FleetState }) 
 
       <Section
         label="Sent with a voice recording"
-        action={voice !== DEFAULT_SETTINGS.voicePrompt && <Button size="sm" variant="ghost" onClick={() => setVoice(DEFAULT_SETTINGS.voicePrompt)}>Reset to default</Button>}
-        note="The fall-back: only used when the recording itself is sent (Transcribe on my T3 machine is off, or the server can't transcribe). The text above is added after it."
+        action={voice !== DEFAULT_SETTINGS.voicePrompt && <ResetButton onClick={() => setVoice(DEFAULT_SETTINGS.voicePrompt)} />}
+        note="Only used when the agent gets the recording. The text above is added after it."
       >
         <div className="bg-surface p-3">
           <GrowingTextarea value={voice} onChange={e => setVoice(e.target.value)} rows={4} spellCheck={false} aria-label="Instructions sent with voice messages" />
@@ -127,14 +126,14 @@ export function VoiceTab({ fleet, state }: { fleet: Fleet; state: FleetState }) 
         <Section label="New threads from the glasses">
           {multi && (
             <Row label="Machine">
-              <Select value={machine.id} options={state.machines.map(m => ({ value: m.id, label: m.label }))} onValueChange={id => void fleet.setDefaultMachine(id)} />
+              <Select title="Machine" value={machine.id} options={state.machines.map(m => ({ value: m.id, label: m.label }))} onValueChange={id => void fleet.setDefaultMachine(id)} />
             </Row>
           )}
           <Row label="Project">
-            <Select value={s.projectId} options={projectOptions} onValueChange={projectId => void fleet.updateSettings({ projectId })} />
+            <Select title="Project" value={s.projectId} options={projectOptions} onValueChange={projectId => void fleet.updateSettings({ projectId })} />
           </Row>
           <Row label="Model" hint={configError ? `Couldn't load models: ${configError}` : undefined}>
-            <Select
+            <Select title="Model"
               value={s.model ? `${s.instanceId}\u0000${s.model}` : ''}
               options={modelOptions}
               disabled={!config}
@@ -145,7 +144,7 @@ export function VoiceTab({ fleet, state }: { fleet: Fleet; state: FleetState }) 
             />
           </Row>
           <Row label="Permissions">
-            <Select value={s.runtimeMode} options={RUNTIME_MODES} onValueChange={runtimeMode => void fleet.updateSettings({ runtimeMode: runtimeMode as RuntimeMode })} />
+            <Select title="Permissions" value={s.runtimeMode} options={RUNTIME_MODES} onValueChange={runtimeMode => void fleet.updateSettings({ runtimeMode: runtimeMode as RuntimeMode })} />
           </Row>
           {readOnly && <div className="bg-surface px-4 py-3 text-[13px] text-negative">This machine is paired read-only, so the glasses can watch but not send. Pair it again with operate access.</div>}
         </Section>

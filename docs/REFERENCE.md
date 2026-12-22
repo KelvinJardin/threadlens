@@ -18,7 +18,7 @@ The glasses have pages. Tap, then hold, to open the menu and switch; double tap 
 
 - **List**: your pinned threads, then the others under a divider (not settled or snoozed), ten at a time, loading the next ten as you reach the end, each with a status mark (in each part, threads waiting on you first, then ones with a new reply), and a right-hand column: `▶ 3:12` running with its timer, `★` waiting for you, `●` new reply, `○` done, `■` failed. `+ New thread` is always first. On the New thread screen, swipe to pick the project ("No project" included). With more than one machine paired, tap switches between Machine and Project.
 - **Thread**: the latest messages, newest at the bottom, with a live line under them showing what the agent is doing (`▅ $ pnpm test`, `▃ edit auth.ts`, `▇ thinking`).
-- **Scrolling** follows new output. Swipe up to read back; it stops following and shows `▼ 3 new · tap for latest`. Tap, or swipe back to the bottom, to resume. To move faster, set **Each swipe scrolls** to **A whole screen** on the phone (Display tab): each swipe then turns a page, in threads and in your own pages.
+- **Scrolling** follows new output. Swipe up to read back; it stops following and shows `▼ 3 new · tap for latest`. Tap, or swipe back to the bottom, to resume. To move faster, set **Each swipe scrolls** to **A whole screen** on the phone (under **Display**): each swipe then turns a page, in threads and in your own pages.
 - **Questions and approvals**: when an agent asks something, the live line says `★ a question for you · tap to answer`. Tap to answer one question at a time: swipe to an option, tap to pick (or tick, for multi-select), or hold to say your answer. Approvals (run a command, change files) work the same way with the agent's own options.
 - **Messages from other agents** show as a single line: `▷ sending thread: message`.
 - **Voice**: hold the touchpad, speak, release to send. The message steers the running turn if there is one. Empty, too-short or silent recordings are never sent. After you release there is a short wait (3 seconds by default, set on the phone, or none): the bottom line counts down, a swipe sends straight away, and tap, then hold cancels it (so does **Cancel voice send** in the menu). The tap stops the countdown, so the message waits until you swipe to send or hold to cancel; with neither for a minute it is discarded. A queued message keeps its original destination: a reply goes to the thread you recorded it in, and a new thread or page starts on the machine and project chosen when you recorded it, even if you open another thread or change those settings while it waits. If its page was removed or its machine unpaired by then, the message is discarded; if its thread was deleted, the send fails and says so. Tap, then hold, opens the glasses menu: **Record hands-free** keeps recording after you let go (tap sends, double tap pauses). A double tap mid-recording (for example to dismiss a notification) pauses it: hold to continue, tap to send, swipe to discard.
@@ -28,20 +28,20 @@ The glasses have pages. Tap, then hold, to open the menu and switch; double tap 
 | Swipe | move | scroll history | pick a "needs you" line | pick a provider or account | pick a task | scroll |
 | Tap | open | answer a question, or jump to latest | twice: allow; a question opens | open a provider; twice on an account: use a reset credit | twice: run now | |
 | Hold, release | jump to top | record, send | | | | record a change, send |
-| Tap, then hold (menu) | settle, snooze, pages, new page | pin, settle, stop, hands-free, cancel send, quick replies | allow, deny, pages | pages, refresh, back | pause or resume, pages | update now, hands-free, pages |
+| Tap, then hold (menu) | settle, snooze, pages, new page | hands-free, stop, quick replies, settle, pin, cancel send | allow, deny, pages | pages, refresh | pause or resume, pages | update now, hands-free, pages |
 | Double tap | first page, then exit | back | first page | back to overview, then first page | first page | first page |
 
 ## On the phone
 
-The app's page in the Even Realities app holds everything the glasses don't, in six tabs so each setting is easy to find:
+The app's page in the Even Realities app holds everything the glasses don't. Its home screen lists your threads (tap one to open it on the glasses; a yellow star needs you), under a tile for each group of settings:
 
-| Threads | Pages | Display | Alerts | Voice | Machines |
-|---|---|---|---|---|---|
-| Pinned and other threads; tap one to open it on the glasses | Turn pages on or off, pick the page to open on, make pages from a description, set how each updates | Density, scroll by lines or whole screens, the clock, what the list shows beside each title, and whether per-model limits (like Fable) show on Usage | What to be alerted about, the limit warning level, the daily budget | Time to cancel a voice message, quick replies, voice instructions, defaults for new threads | Paired machines, connection test, pairing; swipe a machine right to turn it off (its threads, stats and alerts are hidden, it stays paired) or left to remove it |
+| Pages | Display | Alerts | Voice | Machines |
+|---|---|---|---|---|
+| Turn pages on or off, pick the page to open on, make pages from a description, set how each updates | Density, scroll by lines or whole screens, the clock, what the list shows beside each title, and whether per-model limits (like Fable) show on Usage | What to be alerted about, the limit warning level, the daily budget | Time to cancel a voice message, quick replies, voice instructions, defaults for new threads | Paired machines, connection test, pairing; tap a machine to turn it off (its threads, stats and alerts are hidden, it stays paired) or remove it |
 
 | Pages | Alerts | Voice |
 |---|---|---|
-| ![Pages tab](../assets/screenshots/phone-pages.png) | ![Alerts tab](../assets/screenshots/phone-alerts.png) | ![Voice tab](../assets/screenshots/phone-voice.png) |
+| ![Pages](../assets/screenshots/phone-pages.png) | ![Alerts](../assets/screenshots/phone-alerts.png) | ![Voice](../assets/screenshots/phone-voice.png) |
 
 **Try it without a server:** tap on the glasses' first screen, or "Try the demo" on the phone.
 
@@ -81,7 +81,7 @@ This is direct pairing over a relay hostname. It requires a tunnel that accepts 
 
 ### Removing a machine
 
-Swipe left and remove the machine to close connections and forget both local tokens. T3 [prevents a session from revoking itself](https://github.com/pingdotgg/t3code/blob/main/apps/server/src/auth/EnvironmentAuth.ts). Run the displayed commands on the host to finish revocation. For older pairings without a saved session ID, use `t3 auth session list` to identify the Thread Lens sessions, then `t3 auth session revoke <session-id>` for each. Turning a machine off keeps it paired.
+Tap the machine, then **Remove**, to close connections and forget both local tokens. T3 [prevents a session from revoking itself](https://github.com/pingdotgg/t3code/blob/main/apps/server/src/auth/EnvironmentAuth.ts). Run the displayed commands on the host to finish revocation. For older pairings without a saved session ID, use `t3 auth session list` to identify the Thread Lens sessions, then `t3 auth session revoke <session-id>` for each. Turning a machine off keeps it paired.
 
 ### Voice
 
@@ -174,7 +174,7 @@ Without `VITE_WIDGET_ENDPOINT`, builds have no widget, as before.
 
 ### 6. Turn it on
 
-1. On the phone, open the app's **Display** tab and paste the same `WIDGET_KEY` under **Dashboard widget**.
+1. On the phone, open **Display** in the app and paste the same `WIDGET_KEY` under **Dashboard widget**.
 2. Add the T3 Code widget to the glasses Dashboard in the Even app. Turn on **Expand widget** for the larger view.
 
 Until the key is set, the widget says "Set the widget key on the phone". If it shows "T3 offline", the bridge cannot reach T3: run `curl "https://…:8444/health?key=$WIDGET_KEY"` to see each machine, and `journalctl --user -u thread-lens-bridge` for errors.

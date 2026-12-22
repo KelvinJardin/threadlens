@@ -1,36 +1,23 @@
 import { describe, expect, it } from 'vitest'
 import {
   fitMenu, listActionItems, listMenu, MENU_LIMIT, MENU_SETTLE, MENU_SNOOZE, MENU_STOP, MENU_UNDO_SETTLE,
-  threadActionItems, undoItem,
+  settleItem, stopItem, undoItem,
 } from './menus'
 
 const ids = (menu: Array<[number, string]>) => menu.map(([id]) => id)
 
 describe('thread action menu', () => {
-  it('always offers Settle, and Stop only while a turn is running', () => {
-    expect(threadActionItems(false)).toEqual([[MENU_SETTLE, 'Settle']])
-    expect(ids(threadActionItems(true))).toEqual([MENU_SETTLE, MENU_STOP])
+  const quick = [1, 2, 3, 4, 5].map(i => [40 + i, `Reply ${i}`] as [number, string])
+
+  it('puts Stop first, then quick replies, then Settle and Pin', () => {
+    const menu = fitMenu([[3, 'Record hands-free'], stopItem()], quick.slice(0, 2), [settleItem(), [19, 'Pin thread']])
+    expect(menu.map(([, name]) => name)).toEqual(['Record hands-free', 'Stop', 'Reply 1', 'Reply 2', 'Settle', 'Pin thread'])
   })
 
-  it('fills the room left over with quick replies', () => {
-    const quick = [1, 2, 3, 4, 5].map(i => [40 + i, `Reply ${i}`] as [number, string])
-    expect(fitMenu([], quick)).toHaveLength(5)
-    expect(fitMenu([[MENU_SETTLE, 'Settle']], quick)).toHaveLength(6)
-    const seven = [...Array(7)].map((_, i) => [100 + i, `x${i}`] as [number, string])
-    const menu = fitMenu([...seven, ...threadActionItems(true)], quick)
+  it('past ten items drops only quick replies', () => {
+    const menu = fitMenu([[3, 'Record hands-free'], [14, 'Open alert'], undoItem(), stopItem()], quick, [settleItem(), [19, 'Pin thread']])
     expect(menu).toHaveLength(MENU_LIMIT)
-    expect(ids(menu)).toContain(MENU_SETTLE)
-    expect(ids(menu)).toContain(MENU_STOP)
-    expect(ids(menu)).toContain(41)
-    expect(ids(menu)).not.toContain(42)
-  })
-
-  it('puts Settle and Stop after voice and alert items, before quick replies', () => {
-    const menu = fitMenu(
-      [[3, 'Record hands-free'], [14, 'Open alert'], ...threadActionItems(true)],
-      [[40, 'Continue'], [41, 'Ship it']],
-    )
-    expect(menu.map(([, name]) => name)).toEqual(['Record hands-free', 'Open alert', 'Settle', 'Stop', 'Continue', 'Ship it'])
+    expect(ids(menu)).toEqual([3, 14, MENU_UNDO_SETTLE, MENU_STOP, 41, 42, 43, 44, MENU_SETTLE, 19])
   })
 
   it('offers Undo settle as one item', () => {
@@ -46,7 +33,7 @@ describe('list menu', () => {
 
   it('keeps the thread actions before the page items, dropping the trailing ones first', () => {
     const pages = [...Array(6)].map((_, i) => [20 + i, `Page ${i}`] as [number, string])
-    const tail: Array<[number, string]> = [[2, 'Jump to top'], [7, 'New page by voice']]
+    const tail: Array<[number, string]> = [[7, 'New page by voice']]
     const menu = listMenu([[14, 'Open alert']], [undoItem()], listActionItems(), pages, tail)
     expect(menu).toHaveLength(MENU_LIMIT)
     expect(menu.map(([, name]) => name).slice(0, 5)).toEqual([
@@ -56,7 +43,7 @@ describe('list menu', () => {
   })
 
   it('offers no thread actions when nothing is highlighted', () => {
-    const menu = listMenu([], [], [], [[20, 'Pinned']], [[2, 'Jump to top']])
-    expect(ids(menu)).toEqual([20, 2])
+    const menu = listMenu([], [], [], [[20, 'Pinned']], [[7, 'New page by voice']])
+    expect(ids(menu)).toEqual([20, 7])
   })
 })

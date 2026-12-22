@@ -59,9 +59,9 @@ An independent client; not affiliated with T3 Tools or Even Realities.
 
 **Connections** — Traffic to a paired T3 Connect address passes through the managed tunnel.
 
-## Release notes (0.3.1)
+## Release notes (0.3.2)
 
-Add a machine's T3 Connect address from the phone without looking it up. Pairing is clearer, with a copyable command and useful errors when a machine can't be reached. Threads started by voice are named from what you said. The glasses open on all your threads, pinned ones first. Tidier phone screens and a new icon.
+The phone app now looks at home in the Even app: tiles for settings, your threads below, and a dark mode that follows your phone. Threads that need you are marked in yellow. On the glasses, menus put what you use most first and drop items that repeated a gesture. Machines can be turned off, tested or removed with a tap. A bolder icon.
 
 ## Reviewer notes
 

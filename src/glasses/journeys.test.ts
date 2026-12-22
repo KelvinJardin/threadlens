@@ -53,7 +53,7 @@ async function glasses({ demo = true, settings = {} as Partial<NewThreadSettings
     screen: () => [...boxes.values()].join('\n'),
     menu: () => menu.map(i => i.itemName),
     async pick(name: string) {
-      const item = menu.find(i => i.itemName === name || i.itemName === `● ${name}`)
+      const item = menu.find(i => i.itemName === name)
       if (!item) throw new Error(`No "${name}" in the menu: ${g.menu().join(', ')}`)
       await send({ menuItemClickEvent: { itemID: item.itemID } })
     },
@@ -128,8 +128,27 @@ describe('getting around', () => {
   it('jumps to the top of the list', async () => {
     const g = await glasses()
     await g.choose('Onboarding')
-    await g.pick('Jump to top')
+    await g.press()
+    await g.release()
     expect(g.text('selected')).toContain('New thread')
+  })
+})
+
+describe('menus', () => {
+  it('lead with what the screen is for, and leave out the page already showing', async () => {
+    const g = await glasses()
+    await g.choose('Release notes')
+    expect(g.menu()).toEqual(['Settle', 'Snooze until tomorrow', 'Dashboard', 'Usage', 'Scheduled tasks', 'PRs & deploys', 'New page by voice'])
+    await g.pick('Dashboard')
+    expect(g.menu().at(-1)).toBe('Refresh')
+    expect(g.menu()).not.toContain('Dashboard')
+    expect(g.menu()).toContain('Threads')
+  })
+
+  it('put Stop within reach on a running thread, and Settle and Pin after the quick replies', async () => {
+    const g = await glasses()
+    await g.open('Fix flaky checkout')
+    expect(g.menu()).toEqual(['Record hands-free', 'Stop', 'Continue', 'Ship it', 'Explain briefly', 'Stop and summarize', 'Settle', 'Unpin thread'])
   })
 })
 
@@ -302,7 +321,8 @@ describe('thread menu', () => {
     await g.doubleTap()
     // The highlight followed the unpinned thread down to the others.
     expect(g.text('selected')).toContain('Fix flaky checkout')
-    await g.pick('Jump to top')
+    await g.press()
+    await g.release()
     await g.choose('Release notes')
     await g.pick('Snooze until tomorrow')
     expect(snooze).toHaveBeenCalledWith('d3', expect.any(String))

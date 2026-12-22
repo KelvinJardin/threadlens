@@ -10,26 +10,22 @@ export const MENU_UNDO_SETTLE = 16
 export const MENU_SNOOZE = 17
 export const MENU_STOP = 18
 
-/** Settle always; Stop only while the thread has a running turn. */
-export function threadActionItems(running: boolean): MenuItem[] {
-  const items: MenuItem[] = [[MENU_SETTLE, 'Settle']]
-  if (running) items.push([MENU_STOP, 'Stop'])
-  return items
-}
+export const settleItem = (): MenuItem => [MENU_SETTLE, 'Settle']
+export const stopItem = (): MenuItem => [MENU_STOP, 'Stop']
 
 /** The highlighted thread on the list. */
 export function listActionItems(): MenuItem[] {
-  return [[MENU_SETTLE, 'Settle'], [MENU_SNOOZE, 'Snooze until tomorrow']]
+  return [settleItem(), [MENU_SNOOZE, 'Snooze until tomorrow']]
 }
 
 export const undoItem = (): MenuItem => [MENU_UNDO_SETTLE, 'Undo settle']
 
 /**
- * The thread menu: fixed items first, then quick replies for whatever room the ten-item limit leaves.
- * Settle and Stop are fixed, so they are never the ones dropped.
+ * The thread menu: what matters now (recording, an alert, undo, Stop), then quick replies, then Settle
+ * and Pin. Past the ten-item limit only quick replies are dropped.
  */
-export function fitMenu(fixed: MenuItem[], trailing: MenuItem[] = []): MenuItem[] {
-  return [...fixed, ...trailing.slice(0, Math.max(0, MENU_LIMIT - fixed.length))]
+export function fitMenu(first: MenuItem[], replies: MenuItem[], last: MenuItem[]): MenuItem[] {
+  return [...first, ...replies.slice(0, Math.max(0, MENU_LIMIT - first.length - last.length)), ...last]
 }
 
 /**

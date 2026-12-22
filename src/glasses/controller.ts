@@ -28,7 +28,7 @@ import { freshWarnings, overBudget, snapshotOf, summarize, threadAlerts, type Al
 import { accountKey, approvalDecisions, askKey, dashboardLines, money, pageDots, pageWindow, taskKey, taskLines, todaySpend, usageAccounts, usageLines, type PageLine, type PageMachine } from './pages'
 import { extractSvg, hashText, renderSvgPng, type RenderedImage } from './svgImage'
 import { contentChanged, initialScroll, jumpToBottom, scrollNewer, scrollOlder, swipeStep, visible, type ScrollState } from './scroll'
-import { fitMenu, listActionItems, listMenu, MENU_SETTLE, MENU_SNOOZE, MENU_STOP, MENU_UNDO_SETTLE, threadActionItems, undoItem } from './menus'
+import { fitMenu, listActionItems, listMenu, MENU_SETTLE, MENU_SNOOZE, MENU_STOP, MENU_UNDO_SETTLE, settleItem, stopItem, undoItem } from './menus'
 import { snoozeUntilTomorrow } from '../t3/threadActions'
 
 type Sdk = typeof import('@evenrealities/even_hub_sdk')
@@ -44,13 +44,11 @@ const RENDER_MS = 300
 const LEVEL_SLOTS = 8
 /** Items in the glasses' own menu (tap, then long press). */
 const MENU_CANCEL_SEND = 1
-const MENU_JUMP_TOP = 2
 const MENU_RECORD = 3
 const MENU_SEND_NOW = 4
 const MENU_DISCARD = 5
 const MENU_REFRESH = 6
 const MENU_NEW_PAGE = 7
-const MENU_BACK = 8
 const MENU_TASK_RUN = 9
 const MENU_TASK_PAUSE = 10
 const MENU_PAGE_REFRESH = 11
@@ -480,7 +478,7 @@ export class GlassesController {
       { slot: 'body', x: 0, y: rowY(1), w: width, h: rowsH(LIST_ROWS), text: dim, brightness: 1 },
       { slot: 'selected', x: 0, y: rowY(1), w: width, h: rowsH(LIST_ROWS), text: bright, brightness: BRIGHT },
       ...(bar.thumb ? this.barBoxes(bar, rowY(1), rowsH(LIST_ROWS)) : []),
-    ], listMenu(this.alertMenu(), this.undoMenu(), actions, this.pageMenu(), [[MENU_JUMP_TOP, 'Jump to top'], [MENU_NEW_PAGE, 'New page by voice']]))
+    ], listMenu(this.alertMenu(), this.undoMenu(), actions, this.pageMenu(), [[MENU_NEW_PAGE, 'New page by voice']]))
   }
 
   // --- pages -------------------------------------------------------------------------------
@@ -523,10 +521,12 @@ export class GlassesController {
     }
   }
 
-  /** Menu entries that switch page; the current page is marked. */
+  /** Menu entries that switch page. The one on screen is left out: the header dots already show it. */
   private pageMenu(): Array<[number, string]> {
-    if (this.pages.length < 2) return []
-    return this.pages.slice(0, 6).map((page, i) => [MENU_PAGE + i, `${page === this.page ? '● ' : ''}${this.pageLabel(page)}`])
+    return this.pages.map((page, i): [Page, number] => [page, MENU_PAGE + i])
+      .filter(([page]) => page !== this.page)
+      .slice(0, 6)
+      .map(([page, id]) => [id, this.pageLabel(page)])
   }
 
   /** Stops following the threads a list or the dashboard was showing; the next page says what it needs. */
@@ -719,7 +719,7 @@ export class GlassesController {
       : this.notice ? this.pageNotice('')
       : this.usageDriver ? this.pageNotice(account?.credits ? 'tap: use a reset credit · double tap: back' : 'swipe: accounts · double tap: back')
       : this.pageNotice(selected ? 'tap: see each account · swipe: next provider' : 'tap+hold: pages')
-    const menu: Array<[number, string]> = [...this.alertMenu(), ...this.pageMenu(), [MENU_REFRESH, 'Refresh'], ...(this.usageDriver ? [[MENU_BACK, 'Back to overview'] as [number, string]] : [])]
+    const menu: Array<[number, string]> = [...this.alertMenu(), ...this.pageMenu(), [MENU_REFRESH, 'Refresh']]
     const title = this.usageDriver ? `${families(usageAccounts(machines)).find(f => f.driver === this.usageDriver)?.provider ?? 'Usage'} accounts` : 'Usage'
     return this.drawPage(`usage:${this.usageDriver ?? ''}`, title, lines, selected, status, menu)
   }
@@ -1020,7 +1020,7 @@ export class GlassesController {
     if (!this.current) return
     const thread = this.current
     const busy = isBusy(thread.status)
-    const actions = this.machineOf(thread)?.canOperateTasks ? threadActionItems(busy) : []
+    const canOperate = !!this.machineOf(thread)?.canOperateTasks
     const rows = THREAD_BODY_ROWS
     const lines = this.chat()
     this.scroll = contentChanged(this.scroll, lines.length, rows)
@@ -1043,7 +1043,11 @@ export class GlassesController {
       { slot: 'body', x: 0, y: rowY(1), w: TEXT_W, h: rowsH(rows), text: loading ? 'Loading…' : bottomAnchor(view.lines, rows) || 'No messages yet.', brightness: MID },
       ...this.barBoxes(bar, rowY(1), rowsH(rows)),
       { slot: 'status', x: 0, y: rowY(1 + rows), w: FULL_W, h: rowsH(1), text: fitWidth(status.text, FULL_W - 4), brightness: status.brightness },
-    ], fitMenu([...this.voiceMenu(), ...this.alertMenu(), ...this.undoMenu(), ...this.pinMenu(), ...actions], this.quickMenu()))
+    ], fitMenu(
+      [...this.voiceMenu(), ...this.alertMenu(), ...this.undoMenu(), ...(canOperate && busy ? [stopItem()] : [])],
+      this.quickMenu(),
+      [...(canOperate ? [settleItem()] : []), ...this.pinMenu()],
+    ))
   }
 
   // --- answering ---------------------------------------------------------------------------
@@ -1748,9 +1752,6 @@ export class GlassesController {
         if (thread) void this.stopThread(thread)
       } else if (item === MENU_UNDO_SETTLE) {
         void this.undoSettleAction()
-      } else if (item === MENU_BACK) {
-        this.usageDriver = null; this.pageCursor = 0; this.pageTop = 0; this.armed = null
-        void this.renderList()
       } else if (item === MENU_TASK_RUN) {
         void this.runSelectedTask()
       } else if (item === MENU_TASK_PAUSE) {
@@ -1765,8 +1766,6 @@ export class GlassesController {
         for (const m of this.fleet.state.machines) this.fleet.machine(m.id)?.refreshInsights(true)
       } else if (item === MENU_NEW_PAGE) {
         void this.openCompose('page')
-      } else if (item === MENU_JUMP_TOP && this.screen === 'list') {
-        this.jumpToTop()
       } else if (item === MENU_RECORD) {
         void this.startHandsFree()
       } else if (item === MENU_SEND_NOW) {

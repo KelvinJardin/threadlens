@@ -1,6 +1,7 @@
 import icon from '../../assets/icon.png'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { StatusDot } from 'even-toolkit/web/status-dot'
+import { IcChevronBack, IcFeatAccessControl, IcFeatLearnExplore, IcFeatNotification, IcFeatTranscribe, IcStatusFaqs, IcStatusGlasses } from 'even-toolkit/web/icons/svg-icons'
 import type { Fleet, FleetState } from '../fleet'
 import { AlertsTab } from './tabs/AlertsTab'
 import { DisplayTab } from './tabs/DisplayTab'
@@ -10,24 +11,42 @@ import { ThreadsTab } from './tabs/ThreadsTab'
 import { VoiceTab } from './tabs/VoiceTab'
 import { REPO_URL, useScrollFocusedIntoView, type Toast } from './ui'
 
-export { REPO_URL }
-
-const TABS = [
-  { id: 'threads', label: 'Threads' },
-  { id: 'pages', label: 'Pages' },
-  { id: 'display', label: 'Display' },
-  { id: 'alerts', label: 'Alerts' },
-  { id: 'voice', label: 'Voice' },
-  { id: 'machines', label: 'Machines' },
+const SCREENS = [
+  { id: 'pages', label: 'Pages', Icon: IcFeatLearnExplore },
+  { id: 'display', label: 'Display', Icon: IcStatusGlasses },
+  { id: 'alerts', label: 'Alerts', Icon: IcFeatNotification },
+  { id: 'voice', label: 'Voice', Icon: IcFeatTranscribe },
+  { id: 'machines', label: 'Machines', Icon: IcFeatAccessControl },
 ] as const
-type TabId = typeof TABS[number]['id']
+type ScreenId = typeof SCREENS[number]['id']
 
-const TAB_KEY = 't3g2.tab'
-const readTab = (): TabId => {
-  try {
-    const saved = sessionStorage.getItem(TAB_KEY)
-    return TABS.some(t => t.id === saved) ? (saved as TabId) : 'threads'
-  } catch { return 'threads' }
+const SCREEN_KEY = 't3g2.screen'
+const asScreen = (value: unknown): ScreenId | null => SCREENS.find(s => s.id === value)?.id ?? null
+const readScreen = (): ScreenId | null => {
+  try { return asScreen(sessionStorage.getItem(SCREEN_KEY)) } catch { return null }
+}
+
+/** Home, or one settings screen above it. The phone's own back gesture works as well as the arrow. */
+function useScreen(): { screen: ScreenId | null; open: (id: ScreenId) => void; back: () => void } {
+  const [screen, setScreen] = useState(readScreen)
+  const show = (id: ScreenId | null) => {
+    setScreen(id)
+    try { sessionStorage.setItem(SCREEN_KEY, id ?? '') } catch { /* private mode */ }
+    window.scrollTo({ top: 0 })
+  }
+  useEffect(() => {
+    const onPop = (event: PopStateEvent) => show(asScreen((event.state as { screen?: unknown } | null)?.screen))
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
+  const onEntry = () => asScreen((history.state as { screen?: unknown } | null)?.screen) !== null
+  return {
+    screen,
+    // Never two screens deep, so going back always lands on home.
+    open: id => { history[onEntry() ? 'replaceState' : 'pushState']({ screen: id }, ''); show(id) },
+    // After a reload there may be no entry of ours to go back to.
+    back: () => { if (onEntry()) history.back(); else show(null) },
+  }
 }
 
 function useFleet(fleet: Fleet): FleetState {
@@ -39,14 +58,8 @@ export function App({ fleet }: { fleet: Fleet }) {
   useScrollFocusedIntoView()
 
   const paired = state.machines.length + state.offMachines.length > 0
-  const [saved, setSaved] = useState<TabId>(readTab)
-  // With nothing paired the only useful page is the one for pairing.
-  const tab: TabId = paired ? saved : 'machines'
-  const choose = (id: TabId) => {
-    setSaved(id)
-    try { sessionStorage.setItem(TAB_KEY, id) } catch { /* private mode */ }
-    window.scrollTo({ top: 0 })
-  }
+  const { screen, open, back } = useScreen()
+  const current = paired ? SCREENS.find(s => s.id === screen) : undefined
 
   const [toast, setToast] = useState<Toast | null>(null)
   useEffect(() => {
@@ -60,50 +73,54 @@ export function App({ fleet }: { fleet: Fleet }) {
 
   return (
     <div className="min-h-screen bg-bg max-w-xl mx-auto">
-      <div className="sticky top-0 z-40 bg-bg px-3 pt-4">
-        <header className="flex items-center justify-between px-1">
-          <h1 className="flex items-center gap-2 text-[24px] tracking-[-0.72px] font-normal m-0"><img src={icon} width="24" height="24" alt="" className="[image-rendering:pixelated]" />Thread Lens</h1>
-          <span className="flex items-center gap-2 text-[13px] text-text-dim">
-            <StatusDot connected={state.machines.length > 0 && live === state.machines.length} />
-            {state.phase === 'loading' ? 'Starting…' : status}
-          </span>
-        </header>
-        {paired && (
-          <nav role="tablist" aria-label="Settings" className="mt-3 -mx-3 px-3 flex gap-3 overflow-x-auto border-b border-border [scrollbar-width:none]">
-            {TABS.map(t => (
-              <button
-                key={t.id}
-                role="tab"
-                aria-selected={tab === t.id}
-                onClick={() => choose(t.id)}
-                className={`shrink-0 pb-2 pt-1 text-[13px] border-b-2 -mb-px cursor-pointer ${tab === t.id ? 'border-accent text-text' : 'border-transparent text-text-dim'}`}
-              >
-                {t.label}
-              </button>
-            ))}
-          </nav>
-        )}
-      </div>
+      <header className="sticky top-0 z-40 flex h-14 items-center bg-bg px-3">
+        {current
+          ? (
+            <>
+              <button type="button" aria-label="Back" onClick={back} className="-ml-2 flex h-11 w-11 cursor-pointer items-center justify-center"><IcChevronBack width={24} height={24} /></button>
+              <h1 className="m-0 flex-1 pr-9 text-center text-[17px] font-normal tracking-[-0.17px]">{current.label}</h1>
+            </>
+          )
+          : (
+            <>
+              <h1 className="m-0 flex flex-1 items-center gap-2 px-1 text-[20px] font-normal tracking-[-0.4px]"><img src={icon} width="24" height="24" alt="" className="[image-rendering:pixelated] dark:invert" />Thread Lens</h1>
+              <span className="flex items-center gap-2 px-1 text-[13px] text-text-dim">
+                <StatusDot connected={state.machines.length > 0 && live === state.machines.length} />
+                {state.phase === 'loading' ? 'Starting…' : status}
+              </span>
+            </>
+          )}
+      </header>
 
       <main className="px-3">
         {toast && (
-          <div role="status" className={`fixed inset-x-3 bottom-4 z-50 mx-auto max-w-xl px-4 py-3 text-[15px] shadow-lg ${toast.ok ? 'bg-accent text-text-highlight' : 'bg-negative text-text-highlight'}`}>{toast.text}</div>
+          <div role="status" className={`fixed inset-x-3 bottom-4 z-50 mx-auto max-w-xl rounded-[6px] px-4 py-3 text-[15px] ${toast.ok ? 'bg-accent text-text-highlight' : 'bg-negative text-white'}`}>{toast.text}</div>
         )}
-        {state.notice && <p className="mt-4 whitespace-pre-line break-words select-text bg-negative-alpha px-4 py-3 text-[13px] text-negative">{state.notice}</p>}
+        {state.notice && <p className="mt-2 mb-3 whitespace-pre-line break-words select-text rounded-[6px] bg-accent-warning px-4 py-3 text-[13px] text-on-warning">{state.notice}</p>}
 
-        {tab === 'threads' && <ThreadsTab fleet={fleet} state={state} onToast={setToast} />}
-        {tab === 'pages' && <PagesTab fleet={fleet} state={state} onToast={setToast} />}
-        {tab === 'display' && <DisplayTab fleet={fleet} state={state} />}
-        {tab === 'alerts' && <AlertsTab fleet={fleet} state={state} />}
-        {tab === 'voice' && <VoiceTab fleet={fleet} state={state} />}
-        {tab === 'machines' && <MachinesTab fleet={fleet} state={state} />}
+        {!paired && <MachinesTab fleet={fleet} state={state} />}
+        {paired && !current && (
+          <>
+            <nav aria-label="Settings" className="grid grid-cols-3 gap-1.5">
+              {SCREENS.map(({ id, label, Icon }) => (
+                <button key={id} type="button" onClick={() => open(id)} className={TILE}><Icon width={24} height={24} />{label}</button>
+              ))}
+              <a href={REPO_URL} target="_blank" rel="noreferrer" className={TILE}><IcStatusFaqs width={24} height={24} />Help</a>
+            </nav>
+            <ThreadsTab fleet={fleet} state={state} onToast={setToast} />
+          </>
+        )}
+        {current?.id === 'pages' && <PagesTab fleet={fleet} state={state} onToast={setToast} />}
+        {current?.id === 'display' && <DisplayTab fleet={fleet} state={state} />}
+        {current?.id === 'alerts' && <AlertsTab fleet={fleet} state={state} />}
+        {current?.id === 'voice' && <VoiceTab fleet={fleet} state={state} />}
+        {current?.id === 'machines' && <MachinesTab fleet={fleet} state={state} />}
 
-        {/* Always-present space so the last fields can scroll up above the keyboard, and a way to help. */}
-        <footer className="mt-12 pb-[60vh] px-1 text-[13px] text-text-dim">
-          <p className="m-0">Contribute to Thread Lens on GitHub.</p>
-          <a href={REPO_URL} target="_blank" rel="noreferrer" className="text-text underline break-all">{REPO_URL.replace(/^\w+:\/\//, '')}</a>
-        </footer>
+        {/* Room for the last fields to scroll up above the keyboard. */}
+        <div data-end className={paired && !current ? 'h-10' : 'h-[60vh]'} />
       </main>
     </div>
   )
 }
+
+const TILE = 'flex h-24 cursor-pointer flex-col items-start justify-between rounded-[6px] bg-surface p-3 text-left text-[15px] tracking-[-0.15px] text-text no-underline active:bg-surface-light'

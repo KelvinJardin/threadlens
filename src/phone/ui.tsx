@@ -1,10 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type TouchEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { Button } from 'even-toolkit/web/button'
 import { Input } from 'even-toolkit/web/input'
 import { Textarea } from 'even-toolkit/web/textarea'
 import { ListItem } from 'even-toolkit/web/list-item'
-import { SettingsGroup } from 'even-toolkit/web/settings-group'
-import { IcEditTrash } from 'even-toolkit/web/icons/svg-icons'
+import { IcCheck, IcGuideChevronSmallDrillDown, IcGuideChevronSmallDrillIn } from 'even-toolkit/web/icons/svg-icons'
 import { DEFAULT_SERVER } from '../config'
 import type { Fleet } from '../fleet'
 import { clock, markFor, MARK } from '../glasses/screens'
@@ -15,8 +15,8 @@ import type { PinnedThread } from '../t3/types'
 /** Built at run time: the bundle must hold no literal URL the store's network-whitelist scan could flag. */
 export const REPO_URL = ['https', 'github.com/astorrer/threadlens'].join(':' + '//')
 
-/** A square switch: the toolkit's is rounded, and this app has no rounded corners. */
-export function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (on: boolean) => void; label?: string }) {
+/** The Even app's switch: a rounded rectangle with a square knob. */
+export function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (on: boolean) => void; label: string }) {
   return (
     <button
       type="button"
@@ -24,32 +24,103 @@ export function Toggle({ checked, onChange, label }: { checked: boolean; onChang
       aria-checked={checked}
       aria-label={label}
       onClick={() => onChange(!checked)}
-      className={`relative h-6 w-10 shrink-0 cursor-pointer transition-colors duration-200 ${checked ? 'bg-accent' : 'bg-surface-lighter'}`}
+      className={`relative h-5 w-9 shrink-0 cursor-pointer rounded-[4px] transition-colors duration-200 ${checked ? 'bg-accent' : 'bg-switch-off'}`}
     >
-      <span className={`absolute top-1 left-1 h-4 w-4 bg-white transition-transform duration-200 ${checked ? 'translate-x-4' : ''}`} />
+      <span className={`absolute top-0.5 left-0.5 h-4 w-4 rounded-[2px] bg-knob transition-transform duration-200 ${checked ? 'translate-x-4' : ''}`} />
     </button>
   )
 }
 
+/** Something that rises from the bottom of the screen over the rest. */
+function Sheet({ title, role, onClose, children }: { title: string; role: 'dialog' | 'alertdialog'; onClose: () => void; children: ReactNode }) {
+  const panel = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    panel.current?.focus()
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [onClose])
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-end justify-center">
+      <div className="absolute inset-0 bg-overlay" onClick={onClose} />
+      <div ref={panel} tabIndex={-1} role={role} aria-modal="true" aria-label={title} className="relative w-full max-w-xl rounded-t-[6px] bg-bg px-3 pt-5 pb-8 text-text outline-none">
+        <h2 className="m-0 text-center text-[17px] font-normal">{title}</h2>
+        {children}
+      </div>
+    </div>,
+    document.body,
+  )
+}
+
+export interface Option { value: string; label: string }
+
+/** The current choice and an arrow; tapping it lists the others in a sheet. */
+export function Select({ title, value, options, onValueChange, placeholder, disabled }: { title: string; value: string; options: Option[]; onValueChange: (value: string) => void; placeholder?: string; disabled?: boolean }) {
+  const [open, setOpen] = useState(false)
+  const close = useCallback(() => setOpen(false), [])
+  return (
+    <>
+      <button type="button" disabled={disabled} aria-haspopup="dialog" onClick={() => setOpen(true)} className="-my-2 -mr-1.5 flex min-w-0 cursor-pointer items-center gap-1 py-2 text-[15px] tracking-[-0.15px] text-text-dim disabled:opacity-50">
+        <span className="truncate">{options.find(o => o.value === value)?.label ?? placeholder}</span>
+        <IcGuideChevronSmallDrillIn width={24} height={24} className="shrink-0 text-text" />
+      </button>
+      {open && (
+        <Sheet title={title} role="dialog" onClose={close}>
+          <div className="mt-4 max-h-[60vh] overflow-y-auto rounded-[6px] bg-surface">
+            {options.map(o => (
+              <button key={o.value} type="button" aria-pressed={o.value === value} onClick={() => { close(); onValueChange(o.value) }} className="flex w-full cursor-pointer items-center justify-between gap-4 p-4 text-left text-[15px] tracking-[-0.15px]">
+                <span className="min-w-0 break-words">{o.label}</span>
+                {o.value === value && <IcCheck width={20} height={20} className="shrink-0" />}
+              </button>
+            ))}
+          </div>
+        </Sheet>
+      )}
+    </>
+  )
+}
+
+/** A white card with its label above it, on the page's grey, like the Even app. */
 export function Section({ label, children, action, note }: { label: string; children: ReactNode; action?: ReactNode; note?: ReactNode }) {
   return (
-    <section className="mt-5">
-      <SettingsGroup label={label}>{children}</SettingsGroup>
-      {note && <p className="mt-2 px-1 text-[13px] text-text-dim">{note}</p>}
-      {action && <div className="mt-2 flex justify-end">{action}</div>}
+    <section className="mt-6 first:mt-3">
+      <div className="mb-2 flex min-h-5 items-center justify-between gap-3 px-1">
+        <h2 className="m-0 text-[13px] font-normal tracking-[-0.13px] text-text-dim dark:text-text">{label}</h2>
+        {action}
+      </div>
+      <div className="overflow-hidden rounded-[6px] *:rounded-none">{children}</div>
+      {note && <p className="mt-2 mb-0 px-1 text-[13px] text-text-dim">{note}</p>}
     </section>
   )
 }
 
-/** A settings row: label on the left, control on the right, like the Even app. */
+/** A quiet text button at the right end of a section's label. */
+export function ResetButton({ onClick }: { onClick: () => void }) {
+  return <button type="button" onClick={onClick} className="-my-2 cursor-pointer py-2 text-[13px] text-text underline">Reset to default</button>
+}
+
+/** Asks before something that cannot be undone. Even's sheets rise from the bottom of the screen. */
+export function ConfirmSheet({ title, text, confirm, onConfirm, onClose }: { title: string; text?: string; confirm: string; onConfirm: () => void; onClose: () => void }) {
+  return (
+    <Sheet title={title} role="alertdialog" onClose={onClose}>
+      {text && <p className="mt-2 mb-0 text-center text-[13px] text-text-dim">{text}</p>}
+      <div className="mt-5 grid grid-cols-2 gap-1.5">
+        <Button variant="default" onClick={onClose}>Cancel</Button>
+        <Button variant="danger" onClick={() => { onClose(); onConfirm() }}>{confirm}</Button>
+      </div>
+    </Sheet>
+  )
+}
+
+/** A settings row: label and explanation on the left, control on the right, like the Even app. */
 export function Row({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
   return (
-    <div className="bg-surface px-4 py-3">
-      <div className="flex items-center justify-between gap-4">
-        <span className="text-[15px] tracking-[-0.15px] shrink-0">{label}</span>
-        <div className="min-w-0 flex-1 flex justify-end">{children}</div>
+    <div className="flex items-center justify-between gap-4 bg-surface p-4">
+      <div className="min-w-[40%] flex-1">
+        <span className="block text-[15px] tracking-[-0.15px]">{label}</span>
+        {hint && <p className="mt-1 mb-0 text-[13px] text-text-dim">{hint}</p>}
       </div>
-      {hint && <p className="mt-1 text-[13px] text-text-dim">{hint}</p>}
+      <div className="flex min-w-0 justify-end">{children}</div>
     </div>
   )
 }
@@ -88,7 +159,7 @@ export function ThreadRow({ thread, multi, onOpen }: { thread: PinnedThread; mul
       title={thread.title}
       onPress={onOpen}
       subtitle={[MARK_LABEL[mark], multi ? thread.machineLabel : '', thread.project || 'No project'].filter(Boolean).join(' · ')}
-      leading={<span className={`inline-block w-6 text-center text-[17px] ${live ? 'text-text' : 'text-text-dim'}`} aria-hidden>{MARK[mark]}</span>}
+      leading={<span className={`inline-flex h-7 w-7 items-center justify-center rounded-[6px] text-[15px] ${mark === 'ask' ? 'bg-accent-warning text-on-warning' : live ? 'text-text' : 'text-text-dim'}`} aria-hidden>{MARK[mark]}</span>}
       trailing={<span className={`text-[13px] tabular-nums ${live ? 'text-text' : 'text-text-dim'}`}>{trailing}</span>}
     />
   )
@@ -131,7 +202,7 @@ function Command({ base, options }: { base: string; options: string[] }) {
     return () => clearTimeout(timer)
   }, [copied])
   return (
-    <div className="flex items-start gap-2 bg-surface-light p-3">
+    <div className="flex items-start gap-2 rounded-[6px] bg-surface-light p-3">
       <code className="min-w-0 flex-1 text-[13px] break-words select-text" aria-label="Pairing command">
         {base}{options.map(o => <span key={o}> <span className="whitespace-nowrap">{o}</span></span>)}
       </code>
@@ -176,13 +247,18 @@ export function PairForm({ fleet, origin, label, initial }: { fleet: Fleet; orig
       )}
       <p className="text-[13px] text-text-dim">Run this on the machine with T3. The code works once, for 5 minutes.</p>
       <Command base="t3 auth pairing create" options={pairingScopes(permissions).map(scope => '--scope ' + scope)} />
-      <details className="text-[13px]">
-        <summary className="cursor-pointer">Pairing permissions · {permissions.readOnly ? 'Read only' : 'Read and operate'}{permissions.diagnostics || permissions.providers ? ' + extras' : ''}</summary>
+      <details className="group text-[13px]">
+        <summary className="flex cursor-pointer list-none items-center justify-between py-1 [&::-webkit-details-marker]:hidden">
+          <span>Pairing permissions · {permissions.readOnly ? 'Read only' : 'Read and operate'}{permissions.diagnostics || permissions.providers ? ' + extras' : ''}</span>
+          <IcGuideChevronSmallDrillDown width={24} height={24} className="shrink-0 group-open:rotate-180" />
+        </summary>
+        <div className="-mx-4">
         <Row label="Read only"><Toggle label="Read only" checked={!!permissions.readOnly} onChange={readOnly => setPermissions({ ...permissions, readOnly, providers: false })} /></Row>
         <Row label="Usage and diagnostics"><Toggle label="Usage and diagnostics" checked={!!permissions.diagnostics} onChange={diagnostics => setPermissions({ ...permissions, diagnostics })} /></Row>
         {!permissions.readOnly && <Row label="Manage providers" hint="Allows spending reset credits"><Toggle label="Manage providers" checked={!!permissions.providers} onChange={providers => setPermissions({ ...permissions, providers })} /></Row>}
+        </div>
       </details>
-      <p className="text-[13px] text-text-dim">{origin ? 'Enter the code it prints.' : 'Enter the machine’s address and the code it prints, or paste a pairing link as the address.'}</p>
+      <p className="text-[13px] text-text-dim">{origin ? 'Enter the code it prints.' : 'Enter the machine’s address and the code, or paste a pairing link as the address.'}</p>
       {!origin && (
         <Input value={host} onChange={e => setHost(e.target.value)} placeholder="name.tailnet.ts.net" inputMode="url" autoCapitalize="off" spellCheck={false} aria-label="Server address or pairing link" />
       )}
@@ -213,83 +289,3 @@ export function useScrollFocusedIntoView() {
 }
 
 export interface Toast { text: string; ok: boolean }
-
-const SWIPE_ACTION_WIDTH = 72
-const SWIPE_LOCK_PX = 10
-
-/**
- * A list row that swipes both ways, like the toolkit's ListItem: swipe left to show the remove button,
- * swipe right to show `leftAction` (here, turning a machine off or on). Tap the shown button to act.
- */
-export function SwipeRow({ title, subtitle, leading, trailing, dim, onDelete, leftAction }: {
-  title: ReactNode
-  subtitle?: ReactNode
-  leading?: ReactNode
-  trailing?: ReactNode
-  dim?: boolean
-  onDelete?: () => unknown
-  leftAction?: { label: string; onPress: () => unknown }
-}) {
-  const [offset, setOffset] = useState(0)
-  const [dragging, setDragging] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const start = useRef({ x: 0, y: 0, offset: 0 })
-  const axis = useRef<'none' | 'x' | 'y'>('none')
-  const min = onDelete ? -SWIPE_ACTION_WIDTH : 0
-  const max = leftAction ? SWIPE_ACTION_WIDTH : 0
-
-  const onTouchStart = (e: TouchEvent) => {
-    if (busy || (!onDelete && !leftAction)) return
-    start.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, offset }
-    axis.current = 'none'
-    setDragging(true)
-  }
-  const onTouchMove = (e: TouchEvent) => {
-    if (!dragging) return
-    const dx = e.touches[0].clientX - start.current.x
-    const dy = e.touches[0].clientY - start.current.y
-    if (axis.current === 'none') {
-      if (Math.abs(dx) > SWIPE_LOCK_PX || Math.abs(dy) > SWIPE_LOCK_PX) axis.current = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'
-      return
-    }
-    if (axis.current === 'x') setOffset(Math.min(max, Math.max(min, start.current.offset + dx)))
-  }
-  const onTouchEnd = () => {
-    if (!dragging) return
-    setDragging(false)
-    if (axis.current !== 'x') return
-    const half = SWIPE_ACTION_WIDTH / 2
-    setOffset(offset < -half ? min : offset > half ? max : 0)
-  }
-  const run = async (action: () => unknown) => {
-    setBusy(true)
-    try { await action() } finally { setBusy(false); setOffset(0) }
-  }
-
-  return (
-    <div className="relative overflow-hidden">
-      {leftAction && offset > 0 && (
-        <button type="button" disabled={busy} onClick={() => void run(leftAction.onPress)} style={{ width: SWIPE_ACTION_WIDTH }}
-          className="absolute left-0 top-0 bottom-0 flex items-center justify-center bg-accent text-text-highlight text-[13px] cursor-pointer disabled:cursor-default">
-          {leftAction.label}
-        </button>
-      )}
-      {onDelete && offset < 0 && (
-        <button type="button" aria-label="Remove" disabled={busy} onClick={() => void run(onDelete)} style={{ width: SWIPE_ACTION_WIDTH }}
-          className="absolute right-0 top-0 bottom-0 flex items-center justify-center bg-negative text-text-highlight cursor-pointer disabled:cursor-default">
-          <IcEditTrash width={20} height={20} />
-        </button>
-      )}
-      <div onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}
-        className="relative flex items-center gap-4 w-full bg-surface p-4"
-        style={{ transform: `translateX(${offset}px)`, transition: dragging ? 'none' : 'transform 200ms ease' }}>
-        {leading && <div className={`shrink-0 ${dim ? 'opacity-50' : ''}`}>{leading}</div>}
-        <div className={`min-w-0 flex-1 ${dim ? 'opacity-50' : ''}`}>
-          <div className="text-[15px] tracking-[-0.15px] text-text truncate">{title}</div>
-          {subtitle && <div className="text-[13px] tracking-[-0.13px] text-text-dim mt-1 truncate">{subtitle}</div>}
-        </div>
-        {trailing && <div className="shrink-0">{trailing}</div>}
-      </div>
-    </div>
-  )
-}
