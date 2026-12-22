@@ -1,7 +1,7 @@
 {
-  "name": "t3-code-g2",
+  "name": "thread-lens",
   "private": true,
-  "version": "0.1.29",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite --mode personal",
@@ -38,6 +38,6 @@
     "vite": "^7.1.3",
     "vitest": "^3.2.7"
   },
-  "description": "Your pinned T3 Code threads on Even G2 glasses, live, with voice replies.",
+  "description": "Your pinned T3 Code threads on Even G2 glasses, live, with voice replies. Over Tailscale or T3 Connect.",
   "license": "MIT"
 }

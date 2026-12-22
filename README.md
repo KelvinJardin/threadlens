@@ -1,4 +1,6 @@
-# T3 Code G2
+# Thread Lens
+
+Thread Lens continues [T3 Code G2](https://github.com/xrehpicx/t3-g2) by Raj Sharma, which this is built on and which deserves the credit for the app. Upstream has been quiet since October 2026, so this version gathers its open pull requests and adds [T3 Connect](#setup) support. See [Credits](#credits).
 
 Your pinned [T3 Code](https://github.com/pingdotgg/t3code) threads on Even Realities G2 glasses: what each agent is doing right now, its replies as they stream in, and push-to-talk voice messages that steer it. Start new threads by voice too.
 
@@ -75,7 +77,7 @@ The app's page in the Even Realities app holds everything the glasses don't, in 
    t3 auth pairing create --scope orchestration:read --scope orchestration:operate --scope diagnostics:read --scope providers:manage
    ```
    Leave out `orchestration:operate` for a watch-only pairing (no sending, answering, task control). `diagnostics:read` adds spend and tokens to the Usage page; `providers:manage` lets you spend reset credits from the glasses. Both are optional.
-3. Open T3 Code G2 in the Even Realities app, enter the address and code. Pair more machines the same way; their pinned threads are merged.
+3. Open Thread Lens in the Even Realities app, enter the address and code. Pair more machines the same way; their pinned threads are merged.
 
 Voice messages are transcribed by the T3 server itself, with the speech model you install in T3 under **Settings → Voice** (the same one T3's dictation button uses, for example Parakeet). The words are sent as your message, so the agent does no transcription and no Even AI is involved. While the send countdown runs, the bottom line shows what was heard, so you can cancel a bad transcript. If the server has no speech model (or **Transcribe on my T3 machine** is off on the phone), the WAV is attached instead and the agent transcribes it, for example with [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and a model in `~/.cache/whisper-models`; the instructions sent with a recording can be edited on the phone. A note on how many lines of reply fit the screen (fewer when comfortable, more when compact) is added to every voice message; edit it, or empty it, under **Voice → Added to voice messages** on the phone (`{lines}` and `{chars}` are filled in). The glasses hide it in the chat.
 
@@ -93,7 +95,7 @@ You need: Node 22 or later on the machine that runs the bridge, an HTTPS address
 ### 1. Build the bridge
 
 ```sh
-git clone <this repo> t3-g2 && cd t3-g2
+git clone https://github.com/astorrer/threadlens && cd threadlens
 npm install
 npm run bridge:build          # writes build/bridge/server.js (one file, no node_modules needed to run it)
 ```
@@ -102,11 +104,11 @@ npm run bridge:build          # writes build/bridge/server.js (one file, no node
 
 ```sh
 mkdir -p ~/.config
-cp tools/bridge/bridge.env.example ~/.config/t3-g2-bridge.env
-chmod 600 ~/.config/t3-g2-bridge.env
+cp tools/bridge/bridge.env.example ~/.config/thread-lens-bridge.env
+chmod 600 ~/.config/thread-lens-bridge.env
 ```
 
-Fill in `~/.config/t3-g2-bridge.env`:
+Fill in `~/.config/thread-lens-bridge.env`:
 
 - `WIDGET_KEY`: a random secret of 16 characters or more, for example from `openssl rand -hex 24`.
 - `T3_TOKEN`: a read-only token, made on the T3 machine:
@@ -122,21 +124,21 @@ Fill in `~/.config/t3-g2-bridge.env`:
 To try it in the foreground:
 
 ```sh
-set -a; . ~/.config/t3-g2-bridge.env; set +a; npm run bridge
+set -a; . ~/.config/thread-lens-bridge.env; set +a; npm run bridge
 curl "http://127.0.0.1:8790/widget?key=$WIDGET_KEY"     # the widget's text, as JSON
 ```
 
-To keep it running on Linux, install the systemd user service (the steps are at the top of `tools/bridge/t3-g2-bridge.service`):
+To keep it running on Linux, install the systemd user service (the steps are at the top of `tools/bridge/thread-lens-bridge.service`):
 
 ```sh
-mkdir -p ~/.local/share/t3-g2-bridge ~/.config/systemd/user
-cp build/bridge/server.js ~/.local/share/t3-g2-bridge/
-cp tools/bridge/t3-g2-bridge.service ~/.config/systemd/user/
-systemctl --user daemon-reload && systemctl --user enable --now t3-g2-bridge
+mkdir -p ~/.local/share/thread-lens-bridge ~/.config/systemd/user
+cp build/bridge/server.js ~/.local/share/thread-lens-bridge/
+cp tools/bridge/thread-lens-bridge.service ~/.config/systemd/user/
+systemctl --user daemon-reload && systemctl --user enable --now thread-lens-bridge
 loginctl enable-linger "$USER"     # keep it running while you are logged out
 ```
 
-After you pull a new version, run `npm run bridge:build`, copy `server.js` again, then `systemctl --user restart t3-g2-bridge`. On macOS, use a launchd agent or any process manager that loads the same settings.
+After you pull a new version, run `npm run bridge:build`, copy `server.js` again, then `systemctl --user restart thread-lens-bridge`. On macOS, use a launchd agent or any process manager that loads the same settings.
 
 ### 4. Give it an HTTPS address
 
@@ -160,7 +162,7 @@ VITE_WIDGET_ENDPOINT=https://<machine>.<tailnet>.ts.net:8444/widget
 Then either:
 
 - **Preview:** run `npm run dev`. In the Even app, open **Developer hub → Widget preview** and scan a QR code of `http://<your computer's LAN or Tailscale IP>:5173`.
-- **Install:** run `npm run pack:personal`. It builds and packs `t3-g2.ehpk`, and it adds the bridge's origin to the network whitelist.
+- **Install:** run `npm run pack:personal`. It builds and packs `thread-lens.ehpk`, and it adds the bridge's origin to the network whitelist.
 
 Without `VITE_WIDGET_ENDPOINT`, builds have no widget, as before.
 
@@ -169,7 +171,7 @@ Without `VITE_WIDGET_ENDPOINT`, builds have no widget, as before.
 1. On the phone, open the app's **Display** tab and paste the same `WIDGET_KEY` under **Dashboard widget**.
 2. Add the T3 Code widget to the glasses Dashboard in the Even app. Turn on **Expand widget** for the larger view.
 
-Until the key is set, the widget says "Set the widget key on the phone". If it shows "T3 offline", the bridge cannot reach T3: run `curl "https://…:8444/health?key=$WIDGET_KEY"` to see each machine, and `journalctl --user -u t3-g2-bridge` for errors.
+Until the key is set, the widget says "Set the widget key on the phone". If it shows "T3 offline", the bridge cannot reach T3: run `curl "https://…:8444/health?key=$WIDGET_KEY"` to see each machine, and `journalctl --user -u thread-lens-bridge` for errors.
 
 ## Develop
 
@@ -178,7 +180,7 @@ npm install
 npm run dev            # http://localhost:5173
 npm run simulate       # Even Hub simulator (separate terminal)
 npm test
-npm run pack           # t3-g2.ehpk with the public manifest
+npm run pack           # thread-lens.ehpk with the public manifest
 ```
 
 Open the simulator at `http://localhost:5173/#demo` for sample data, or `#server=<https origin>&token=<pairing code>` to pair in one step. Those hashes are read only by `npm run dev`. A packed build ignores them.
@@ -218,3 +220,18 @@ See [PRIVACY.md](PRIVACY.md). In short: the app only talks to servers you pair, 
 ## License
 
 MIT. Not affiliated with Even Realities or T3 Tools. "T3 Code" is the name of their product; this is an independent client for it.
+
+## Credits
+
+Thread Lens is a fork of [T3 Code G2](https://github.com/xrehpicx/t3-g2) by Raj Sharma (MIT), which built everything this app does. It includes these pull requests that were open upstream, with their authors' commits kept:
+
+- [#3](https://github.com/xrehpicx/t3-g2/pull/3) Ignore boot hashes in a packed build, and stop guessing approvals, by Aaron Storrer
+- [#4](https://github.com/xrehpicx/t3-g2/pull/4) New thread screen: pick the machine and project on the glasses, by Aaron Storrer
+- [#6](https://github.com/xrehpicx/t3-g2/pull/6) Voice from the glasses arrives as text, transcribed on your own T3 server, by Kelvin Jardin
+- [#7](https://github.com/xrehpicx/t3-g2/pull/7) See what needs you on the G2 Dashboard, without opening the app, by Kelvin Jardin
+- [#8](https://github.com/xrehpicx/t3-g2/pull/8) Turn a machine off by swiping it right, to hide its threads without unpairing, by Kelvin Jardin
+- [#9](https://github.com/xrehpicx/t3-g2/pull/9) Turn a whole screen per swipe to read long threads faster, by Kelvin Jardin
+
+New here: T3 Connect addresses (`*.t3coderelay.com`) alongside Tailscale.
+
+An independent client; not affiliated with T3 Tools or Even Realities.

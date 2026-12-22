@@ -11,7 +11,7 @@ import type { DiagStep } from '../t3/diagnose'
 import type { PinnedThread } from '../t3/types'
 
 /** Built at run time: the bundle must hold no literal URL the store's network-whitelist scan could flag. */
-export const REPO_URL = ['https', 'github.com/xrehpicx/t3-g2'].join(':' + '//')
+export const REPO_URL = ['https', 'github.com/astorrer/threadlens'].join(':' + '//')
 
 /** A square switch: the toolkit's is rounded, and this app has no rounded corners. */
 export function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (on: boolean) => void; label?: string }) {

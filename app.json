@@ -1,8 +1,8 @@
 {
-  "package_id": "how.raj.t3g2",
+  "package_id": "io.github.astorrer.threadlens",
   "edition": "202601",
-  "name": "t3code",
-  "version": "0.1.29",
+  "name": "Thread Lens",
+  "version": "0.2.0",
   "min_sdk_version": "0.0.16",
   "entrypoint": "index.html",
   "permissions": [

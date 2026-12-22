@@ -1,8 +1,8 @@
-# Privacy policy: T3 Code G2
+# Privacy policy: Thread Lens
 
 _Last updated: 2026-10-27_
 
-T3 Code G2 is a client for [T3 Code](https://github.com/pingdotgg/t3code) servers that you run yourself. It has no backend of its own, no accounts, no analytics and no tracking.
+Thread Lens is a client for [T3 Code](https://github.com/pingdotgg/t3code) servers that you run yourself. It has no backend of its own, no accounts, no analytics and no tracking.
 
 ## What the app connects to
 
@@ -28,4 +28,4 @@ These stay in the Even Realities app's storage on your phone. Removing a machine
 
 ## Contact
 
-Questions or issues: open an issue at https://github.com/xrehpicx/t3-g2/issues
+Questions or issues: open an issue at https://github.com/astorrer/threadlens/issues
