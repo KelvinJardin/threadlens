@@ -1,30 +1,9 @@
 // @ts-expect-error pngjs ships no types
 import { PNG } from 'pngjs'
 import { describe, expect, it } from 'vitest'
-import { pixelText, placeSquares } from './pixels'
+import { placeSquares } from './pixels'
 
-/** The picture as rows of dots, one per two display pixels. */
-function dots(text: string, w: number, h: number, align?: 'left' | 'right') {
-  const { png } = pixelText(text, w, h, align)
-  const image = PNG.sync.read(Buffer.from(png))
-  expect([image.width, image.height]).toEqual([w, h])
-  return Array.from({ length: h / 2 }, (_, y) => Array.from({ length: w / 2 }, (_, x) => (image.data[(y * 2 * w + x * 2) * 4] ? '#' : '.')).join(''))
-}
-
-describe('pixel numbers', () => {
-  it('draws digits a PNG reader can read back', () => {
-    expect(dots('14', 24, 20)).toEqual([
-      '............', '..#...#...#.', '.##...#...#.', '..#...#...#.', '..#....####.',
-      '..#.......#.', '..#.......#.', '..#.......#.', '.###......#.', '............',
-    ])
-  })
-  it('sits against the right edge when asked', () => {
-    expect(dots('1', 40, 20, 'right')[8].endsWith('.###.')).toBe(true)
-  })
-  it('drops a digit that does not fit rather than cutting it, and skips what it cannot draw', () => {
-    expect(dots('11', 20, 20)).toEqual(dots('1', 20, 20))
-    expect(dots('é1', 20, 20)).toEqual(dots('1', 20, 20))
-  })
+describe('place squares', () => {
   it('marks your place with same-size squares, the current one bright', () => {
     const levels = (count: number, at: number, w: number, h: number) => {
       const image = PNG.sync.read(Buffer.from(placeSquares(count, at, w, h).png))

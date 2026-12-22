@@ -28,8 +28,8 @@ import { freshWarnings, overBudget, snapshotOf, summarize, threadAlerts, type Al
 import { accountKey, approvalDecisions, askKey, money, pageDots, pageWindow, taskKey, taskLines, todaySpend, usageAccounts, usageLines, type PageLine, type PageMachine } from './pages'
 import { extractSvg, hashText, renderSvgPng, type RenderedImage } from './svgImage'
 import { contentChanged, initialScroll, jumpToBottom, scrollNewer, scrollOlder, swipeStep, visible, type ScrollState } from './scroll'
-import { ALL, asks, cardDots, cardIds, cardLines, NEEDS, spread, stripText, type CardLine } from './cards'
-import { pixelText, placeSquares, SQUARE_PITCH } from './pixels'
+import { ALL, asks, CARD_ROWS, cardDots, cardIds, cardLines, NEEDS, sideLines, spread } from './cards'
+import { placeSquares, SQUARE_PITCH } from './pixels'
 import { fitMenu, listActionItems, listMenu, MENU_SETTLE, MENU_SNOOZE, MENU_STOP, MENU_UNDO_SETTLE, settleItem, stopItem, undoItem } from './menus'
 import { snoozeUntilTomorrow } from '../t3/threadActions'
 
@@ -75,11 +75,10 @@ const MAX_TEXT_BOXES = 7
 const SHED_ORDER: Slot[] = ['thumb', 'bar', 'clock', 'prompt']
 /** Pictures on a page, by position in its list. */
 const IMAGES: Array<[id: number, name: string]> = [[11, 'image'], [12, 'image2'], [13, 'image3']]
-/** The dashboard card, with the place squares to its left like Even's: its place on the screen, and the border and padding around its seven rows of text. */
-const CARD = { x: BAR_W + 2, y: rowY(1), w: FULL_W - BAR_W - 6, h: rowsH(PAGE_ROWS), border: 2, pad: 10 }
-const STRIP_W = 288
-const SQUARES_H = 120
-const CLOCK_PICTURE_W = 110
+/** The dashboard, laid out like Even's: time and counts on the left, then the place squares, then the card. */
+const SIDE_W = 140
+/** The card's place on the screen, and the border and padding around its rows of text. */
+const CARD = { x: SIDE_W + BAR_W + 2, y: rowY(0), w: FULL_W - SIDE_W - BAR_W - 6, h: rowsH(CARD_ROWS + 1), border: 2, pad: 10 }
 
 const encoder = new TextEncoder()
 /** A menu label within the firmware's 32 UTF-8 bytes, cut on a character boundary. */
@@ -191,7 +190,7 @@ export class GlassesController {
   /** Keys of the pictures now on the glasses, by position. */
   private sentImages: string[] = []
   /** Draw the dashboard's numbers as pictures. Off for good once the glasses refuse one. */
-  private drawNumbers = true
+  private drawSquares = true
   /** The dashboard card on show, and whether you are choosing between things on the "Needs you" card. */
   private card = ''
   private choosing = false
@@ -424,13 +423,15 @@ export class GlassesController {
   /** Sends the pictures that changed, one at a time as the glasses require. */
   private async sendImages(images: ImageSlot[]) {
     for (const [i, image] of images.entries()) {
+      // Another swipe is already waiting: its card matters more than this picture.
+      if (this.latest) return
       if (this.sentImages[i] === image.key) continue
       this.sentImages[i] = image.key
       const [containerID, containerName] = IMAGES[i]
       const result: unknown = await this.bridge.updateImageRawData(new this.sdk.ImageRawDataUpdate({ containerID, containerName, imageData: image.png })).catch(() => 'sendFailed')
       if (typeof result !== 'string' || result === 'success' || !image.optional) continue
-      // The dashboard's numbers did not make it: say them in text from now on.
-      this.drawNumbers = false
+      // The place squares did not make it: use text dots from now on.
+      this.drawSquares = false
       this.scheduleRender()
       return
     }
@@ -543,7 +544,7 @@ export class GlassesController {
       overBudget(spent, budget) ? `$ ${money(spent ?? 0)} of $${budget}` : '',
       offline.length ? `${MARK.done} ${offline.length === 1 ? offline[0].label : `${offline.length} machines`} offline` : '',
     ].filter(Boolean)
-    const drawn = this.drawNumbers && !status && this.pages.length > 1
+    const drawn = this.drawSquares && !status && this.pages.length > 1
     const dots = this.pages.length > 1 && !drawn ? pageDots(this.pages, this.page ?? '') : ''
     const squaresW = drawn ? Math.max(20, this.pages.length * SQUARE_PITCH) : 0
     const time = formatClock(new Date(), this.fleet.state.settings.clock)
@@ -566,7 +567,8 @@ export class GlassesController {
   /** Menu entries that switch page. The one on screen is left out: the header dots already show it. */
   private pageMenu(): Array<[number, string]> {
     return this.pages.map((page, i): [Page, number] => [page, MENU_PAGE + i])
-      .filter(([page]) => page !== this.page)
+      // A machine's threads, opened from its card, are neither the cards nor the full list: offer both.
+      .filter(([page]) => page !== this.page || this.scope)
       .slice(0, 6)
       .map(([page, id]) => [id, this.pageLabel(page)])
   }
@@ -715,55 +717,44 @@ export class GlassesController {
     const { ids, at } = this.cards(input)
     const asked = this.askedThread(input)
     const route = (id: string) => this.fleet.state.machines.find(m => m.id === id)?.route ?? ''
-    const lines = cardLines(this.card, input, asked ? this.pageCursor : null, route)
+    // A swipe should repaint the card in one go. Every container is its own Bluetooth message and paints by
+    // itself, so the card is one container; only choosing between threads adds a second, for the highlight.
+    const lines = cardLines(this.card, input, this.choosing ? this.pageCursor : null, route)
     const inset = CARD.border + CARD.pad
     const width = CARD.w - 2 * inset
-    const layer = (tone: CardLine['tone']) => lines.map(l => (l.tone === tone ? spread(l, width) : '')).join('\n')
+    const layer = (highlight: boolean) => lines.map(l => ((this.choosing && l.tone === 'bright') === highlight ? spread(l, width) : '')).join('\n')
     const inner = { x: CARD.x + inset, y: CARD.y + inset, w: width, h: CARD.h - 2 * inset }
     const status = this.cardStatus(asked, ids.length)
-    const strip = this.stripBoxes(stripText(input, this.fleet.state.settings.dailyBudget))
-    const squares: ImageSlot[] = this.drawNumbers && ids.length > 1
-      ? [{ ...placeSquares(ids.length, at, BAR_W, SQUARES_H), x: 0, y: CARD.y + (CARD.h - SQUARES_H) / 2, optional: true }] : []
-    const actions: Array<[number, string]> = [
+    const time = formatClock(new Date(), this.fleet.state.settings.clock)
+    const side = [...(time ? [time, ''] : []), ...sideLines(input, this.fleet.state.settings.dailyBudget)].map(l => fitWidth(l, SIDE_W)).join('\n')
+    // As small as it can be: the picture is the slowest part of a swipe.
+    const squaresH = Math.min(CARD.h, Math.max(24, ids.length * SQUARE_PITCH))
+    const squares: ImageSlot[] = this.drawSquares && ids.length > 1
+      ? [{ ...placeSquares(ids.length, at, BAR_W, squaresH), x: SIDE_W, y: CARD.y + Math.floor((CARD.h - squaresH) / 2), optional: true }] : []
+    // A new menu rebuilds the whole page, so it waits for a tap rather than changing as cards go by.
+    const engaged = this.choosing || this.armed?.kind === 'allow'
+    const actions: Array<[number, string]> = !engaged ? [] : [
       ...(asked?.decisions?.allow ? [[MENU_ALLOW, 'Allow'] as [number, string]] : []),
       ...(asked?.decisions?.deny ? [[MENU_DENY, 'Deny'] as [number, string]] : []),
     ]
-    return this.draw(`cards:${strip.key}:${this.drawNumbers}`, [
-      ...strip.boxes,
-      { slot: 'body', ...CARD, text: layer(undefined), brightness: MID, card: true },
-      { slot: 'prompt', ...inner, text: layer('dim'), brightness: 1 },
-      { slot: 'selected', ...inner, text: layer('bright'), brightness: BRIGHT },
-      ...(this.drawNumbers ? [] : [{ slot: 'bar' as const, x: 0, y: rowY(1), w: BAR_W, h: rowsH(PAGE_ROWS), text: cardDots(ids.length, at, PAGE_ROWS), brightness: DIM }]),
+    return this.draw(`cards:${this.drawSquares}`, [
+      { slot: 'head', x: 0, y: CARD.y + CARD.border + CARD.pad, w: SIDE_W, h: rowsH(CARD_ROWS), text: side, brightness: MID },
+      { slot: 'body', ...CARD, text: layer(false), brightness: this.choosing ? DIM : BRIGHT, card: true },
+      { slot: 'selected', ...inner, text: this.choosing ? layer(true) : '', brightness: BRIGHT },
+      ...(this.drawSquares ? [] : [{ slot: 'bar' as const, x: SIDE_W, y: CARD.y, w: BAR_W, h: CARD.h, text: cardDots(ids.length, at, CARD_ROWS + 1), brightness: DIM }]),
       { slot: 'status', x: 0, y: rowY(1 + PAGE_ROWS), w: FULL_W, h: rowsH(1), text: fitWidth(status.text, FULL_W - 4), brightness: status.brightness },
-    ], [...this.alertMenu(), ...actions, ...this.pageMenu(), [MENU_REFRESH, 'Refresh']], [...squares, ...strip.images])
+    ], [...this.alertMenu(), ...actions, ...this.pageMenu(), [MENU_REFRESH, 'Refresh']], squares)
   }
 
   /** The bottom row: what a tap does here. */
   private cardStatus(asked: ReturnType<GlassesController['askedThread']>, count: number) {
     const swipe = count > 1 ? ' · swipe: next card' : ''
-    if (this.armed?.kind === 'allow' && this.armed.key === asked?.key) return { text: `tap again to allow · swipe: cancel${asked.decisions?.deny ? ' · menu: deny' : ''}`, brightness: BRIGHT }
-    if (asked) return this.pageNotice(`${asked.decisions?.allow ? `tap twice: allow${asked.decisions.deny ? ' · menu: deny' : ''}` : 'tap: open and answer'}${this.choosing ? ' · double tap: back' : swipe}`)
-    if (this.card === NEEDS) return this.pageNotice(`tap: choose one${swipe}`)
-    if (this.card === ALL) return this.pageNotice(`${this.pages.includes('pinned') ? 'tap: all threads' : 'tap+hold: pages'}${swipe}`)
-    return this.pageNotice(`tap: its threads${swipe}`)
-  }
-
-  /** The row above the cards: numbers and time as pictures, or in text while an alert shows. */
-  private stripBoxes(numbers: string): { key: string; boxes: Box[]; images: ImageSlot[] } {
     const alert = this.activeAlert()
-    const time = formatClock(new Date(), this.fleet.state.settings.clock)
-    if (this.drawNumbers && !alert) {
-      const h = 24
-      return { key: 'drawn', boxes: [], images: [
-        { ...pixelText(numbers, STRIP_W, h), x: 0, y: rowY(0), optional: true },
-        ...(time ? [{ ...pixelText(time, CLOCK_PICTURE_W, h, 'right'), x: FULL_W - CLOCK_PICTURE_W - 4, y: rowY(0), optional: true }] : []),
-      ] }
-    }
-    const clock = this.clockBox()
-    return { key: `text:${clock.w}`, images: [], boxes: [
-      { slot: 'head', x: 0, y: rowY(0), w: FULL_W - clock.w, h: rowsH(1), text: fitWidth(alert?.text ?? numbers, FULL_W - clock.w - 8), brightness: BRIGHT },
-      ...clock.boxes,
-    ] }
+    if (this.armed?.kind === 'allow' && this.armed.key === asked?.key) return { text: `tap again to allow · swipe: cancel${asked.decisions?.deny ? ' · menu: deny' : ''}`, brightness: BRIGHT }
+    if (alert) return { text: alert.text, brightness: BRIGHT }
+    if (asked) return this.pageNotice(`${asked.decisions?.allow ? `tap twice: allow${this.choosing && asked.decisions.deny ? ' · menu: deny' : ''}` : 'tap: open'}${this.choosing ? ' · double tap: back' : swipe}`)
+    // The same words on every card, so a swipe does not repaint this row too.
+    return this.pageNotice(`tap: open${swipe}`)
   }
 
   private swipeCards(by: number) {

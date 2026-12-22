@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { PendingRequest } from '../t3/activity'
 import type { Insights } from '../t3/insights'
 import type { PinnedThread } from '../t3/types'
-import { ALL, CARD_ROWS, cardDots, cardIds, cardLines, NEEDS, spread, stripText, type CardInput } from './cards'
+import { ALL, CARD_ROWS, cardDots, cardIds, cardLines, NEEDS, sideLines, spread, type CardInput } from './cards'
 import { textWidth } from './font'
 import type { PageMachine } from './pages'
 
@@ -40,10 +40,10 @@ describe('the stack', () => {
     expect(cardIds(input({ machines: [], threads: [] }))).toEqual([ALL])
     expect(read(ALL, { machines: [], threads: [] })[1]).toBe('Every machine is turned off.')
   })
-  it('keeps counts and spend above every card', () => {
-    expect(stripText(input(), 0)).toBe('★ 2   ▶ 1   $36.00')
-    expect(stripText(input(), 50)).toBe('★ 2   ▶ 1   $36.00/50')
-    expect(stripText(input({ machines: [three[2]] }), 50)).toBe('★ 2   ▶ 1')
+  it('keeps counts and spend beside every card', () => {
+    expect(sideLines(input(), 0)).toEqual(['★ 2 waiting', '▶ 1 running', '$36.00 today'])
+    expect(sideLines(input(), 50)).toEqual(['★ 2 waiting', '▶ 1 running', '$36.00/50'])
+    expect(sideLines(input({ machines: [three[2]] }), 50)).toEqual(['★ 2 waiting', '▶ 1 running'])
   })
   it('shows your place, centred, and nothing for one card', () => {
     expect(cardDots(5, 1, 8)).toMatch(/^\n *·\n●\n *·\n *·\n *·$/)
@@ -63,21 +63,22 @@ describe('cards', () => {
     expect(lines.filter(l => l.tone === 'bright').map(l => l.left.trim())).toEqual(['★ T4', 'Open it to answer'])
   })
   it('sums up every machine on one card', () => {
-    expect(read(ALL)).toEqual(['All machines', '● MacBook Pro | ★ 1   CPU 31%', '● desk | ★ 1   ▶ 1   CPU 31%', '○ Studio | offline', '', '', 'Next run: Nightly tests | in 4h 0m'])
-    expect(read(ALL, { machines: Array.from({ length: 9 }, (_, i) => machine(`${i}`, `M${i}`)) })).toContain('5 more: swipe')
+    expect(read(ALL)).toEqual(['All machines', '● MacBook Pro | ★ 1   CPU 31%', '● desk | ★ 1   ▶ 1   CPU 31%', '○ Studio | offline', '', '', '', 'Next run: Nightly tests | in 4h 0m'])
+    expect(read(ALL, { machines: Array.from({ length: 9 }, (_, i) => machine(`${i}`, `M${i}`)) })).toContain('4 more: swipe')
   })
   it('shows one machine: its threads, load, spend and next run', () => {
-    expect(read('desk')).toEqual(['desk | Tailscale · $18.00 today', '★ Migrate billing | needs you', '▶ Fix flaky test · $ pnpm test | 3m', '', '', 'CPU ━━────── 31% | RAM ━━━━━─── 58%', 'Next run: Nightly tests | in 4h 0m'])
+    expect(read('desk')).toEqual(['desk | Tailscale · $18.00 today', '★ Migrate billing | needs you', '▶ Fix flaky test · $ pnpm test | 3m', '', '', '', 'CPU ━─── 31% | RAM ━━── 58%', 'Next run: Nightly tests | in 4h 0m'])
     expect(read('desk', { threads: [] })[1]).toBe('Nothing running.')
     expect(read('studio')[0]).toBe('Studio | offline')
   })
   it('counts what does not fit, and always fits the card', () => {
     const busy = Array.from({ length: 9 }, (_, i) => thread({ id: `${i}`, title: 'A very long thread title that goes on '.repeat(3), status: 'running' }))
-    expect(read('mac', { threads: busy })).toContain('6 more')
+    expect(read('mac', { threads: busy })).toContain('5 more')
     for (const id of [NEEDS, ALL, 'mac', 'desk', 'studio']) {
       const lines = cardLines(id, input({ threads: [...busy, ...threads] }), 0, () => 'T3 Connect')
       expect(lines.length).toBeLessThanOrEqual(CARD_ROWS)
-      for (const line of lines) expect(textWidth(spread(line, 526))).toBeLessThanOrEqual(526)
+      for (const line of lines) expect(textWidth(spread(line, 386))).toBeLessThanOrEqual(386)
+      expect(lines.filter(l => l.left.startsWith('CPU')).every(l => spread(l, 386).endsWith('%'))).toBe(true)
     }
   })
 })

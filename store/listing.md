@@ -59,9 +59,9 @@ An independent client; not affiliated with T3 Tools or Even Realities.
 
 **Connections** — Traffic to a paired T3 Connect address passes through the managed tunnel.
 
-## Release notes (0.3.3)
+## Release notes (0.3.4)
 
-The dashboard is now a set of cards you swipe: what needs you, all machines, then one card per machine. Tap a machine to see only its threads. The large clock is gone, numbers are crisper, and small squares show your place. Pin or unpin a thread from the phone app, or from the Threads menu on the glasses.
+The dashboard is now a set of cards you swipe: what needs you, all machines, then one card per machine. Tap a machine to see only its threads. Time and counts sit on the left, and small squares show your place. Pin or unpin a thread from the phone app, or from the Threads menu on the glasses.
 
 ## Reviewer notes
 

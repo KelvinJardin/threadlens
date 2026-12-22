@@ -10,7 +10,7 @@ import { age, MARK } from './screens'
 export const NEEDS = 'needs'
 export const ALL = 'all'
 
-export const CARD_ROWS = 7
+export const CARD_ROWS = 8
 
 /** A line of a card: `right` sits against the right edge. */
 export interface CardLine { left: string; right?: string; tone?: 'bright' | 'dim' }
@@ -31,13 +31,13 @@ export function cardIds({ threads, machines }: Pick<CardInput, 'threads' | 'mach
   return [...(asks(threads).length ? [NEEDS] : []), ...(machines.length === 1 ? [] : [ALL]), ...machines.map(m => m.id)]
 }
 
-/** "★ 2   ▶ 3   $42.18": what the strip above every card says. Spend is left out when no machine reports it. */
-export function stripText({ threads, machines }: Pick<CardInput, 'threads' | 'machines'>, budget: number): string {
+/** What stays beside every card. Spend is left out when no machine reports it. */
+export function sideLines({ threads, machines }: Pick<CardInput, 'threads' | 'machines'>, budget: number): string[] {
   const spent = todaySpend(machines)
   return [
-    `${MARK.ask} ${asks(threads).length}`, `${MARK.run} ${running(threads).length}`,
-    spent === null ? '' : `${money(spent)}${budget > 0 ? `/${budget}` : ''}`,
-  ].filter(Boolean).join('   ')
+    `${MARK.ask} ${asks(threads).length} waiting`, `${MARK.run} ${running(threads).length} running`,
+    ...(spent === null ? [] : [budget > 0 ? `${money(spent)}/${budget}` : `${money(spent)} today`]),
+  ]
 }
 
 /** What is waiting, two rows each. `cursor` is the highlighted one, or null before you start choosing. */
@@ -92,7 +92,7 @@ function machineCard({ threads, machines, now, step }: CardInput, machine: PageM
   const next = nextRun([machine])
   const ram = host && !isMissing(host) ? host.usedMemoryBytes / host.totalMemoryBytes : 0
   const foot: CardLine[] = [
-    ...(host && !isMissing(host) ? [{ left: `CPU ${meter((host.cpu ?? 0) * 100)} ${percent(host.cpu)}`, right: `RAM ${meter(ram * 100)} ${percent(ram)}` }] : []),
+    ...(host && !isMissing(host) ? [{ left: `CPU ${meter((host.cpu ?? 0) * 100, 4)} ${percent(host.cpu)}`, right: `RAM ${meter(ram * 100, 4)} ${percent(ram)}` }] : []),
     ...(limits ? [{ left: limits, tone: 'dim' as const }] : []),
     ...(next ? [{ left: `Next run: ${next.title}`, right: `in ${until(next.nextRunAt, now)}`, tone: 'dim' as const }] : []),
   ]
