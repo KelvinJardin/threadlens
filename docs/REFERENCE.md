@@ -7,13 +7,13 @@
 The glasses have pages. Tap, then hold, to open the menu and switch; double tap goes back to the page they open on. Dots at the top right show which page you are on. Choose which pages to show, and which one to open on, on the phone.
 
 - **Threads**: the page the glasses open on. Your pinned threads, then every other open thread, newest first (see List below).
-- **Dashboard**: what needs you (tap to open it), what is running and what each is doing, each machine's CPU and memory, today's spend, the busiest usage limit and the next scheduled run.
+- **Dashboard**: a stack of cards, one at a time; swipe to move through them. **Needs you** comes first while something is waiting, then **All machines** (with more than one), then a card per machine: its threads, CPU and memory, today's spend and next scheduled run. Tap a machine to see only its threads and start new ones there. How many need you, how many are running, and today's spend stay in the row above.
 - **Usage**: every provider's limits, pooled across all its accounts. With a usage-limit source (a proxy holding several Claude and Codex subscriptions) it shows, per provider, how many accounts are free, which account frees up first, and what is left in each window (session, weekly, per model) as a meter. Tap a provider to list its accounts with each window's use and time to reset: free ones first, then blocked ones by when they come back. Tap an account that has a reset credit, then tap again, to spend it. Below that: spend and tokens for today and the last 7 days, and the most expensive models. Accounts reported by several machines are counted once.
 - **Scheduled tasks**: your T3 scheduled tasks and when each runs next; tap twice to run one now; pause or resume it from the menu.
 - **Your own pages**: a page is a thread whose latest reply is the page. Say what you want ("my open PRs and CI") with **New page by voice** in the menu, or on the phone, and a thread builds it and keeps it current: on a timer, when something happens (a webhook it sets up), or only when you ask (**Update this page** in the menu). Hold to talk on the page to change it. If the reply includes a small inline `<svg>` (light strokes on a transparent background), the glasses draw it as a picture beside the text.
 - **Alerts**: a short message replaces the top row for a few seconds when a thread needs you, finishes or fails, when a page of yours is rewritten, or when a usage pool passes the percentage you set. While it shows, the menu (tap, then hold) has an item to open the thread (or the Usage page). A header note appears once today's spend reaches your daily budget. All of it is optional.
-- **Answer from the dashboard**: the dashboard's "needs you" lines say what each thread is waiting on. Tap an approval twice to allow it, or pick Allow or Deny in the menu. A question opens its thread.
-- **Thread actions** — Highlight a thread to settle it or snooze until 8 a.m. tomorrow. In an open thread you can pin, unpin, settle or stop a running turn. The menu offers Undo settle for six seconds. Changes apply to T3 on all devices.
+- **Answer from the dashboard**: the **Needs you** card says what each thread is waiting on. If there are several, tap, then swipe to one. Tap an approval twice to allow it, or pick Allow or Deny in the menu. A question opens its thread.
+- **Thread actions** — Highlight a thread to settle it or snooze until 8 a.m. tomorrow. Pin or unpin it there too, or from the open thread, where you can also settle it or stop a running turn. The menu offers Undo settle for six seconds. Changes apply to T3 on all devices.
 - **Quick replies**: in a thread, tap then hold opens the menu with canned replies ("Continue", "Ship it", …) that you set on the phone; one pick sends it.
 
 - **List**: your pinned threads, then the others under a divider (not settled or snoozed), ten at a time, loading the next ten as you reach the end, each with a status mark (in each part, threads waiting on you first, then ones with a new reply), and a right-hand column: `▶ 3:12` running with its timer, `★` waiting for you, `●` new reply, `○` done, `■` failed. `+ New thread` is always first. On the New thread screen, swipe to pick the project ("No project" included). With more than one machine paired, tap switches between Machine and Project.
@@ -25,15 +25,15 @@ The glasses have pages. Tap, then hold, to open the menu and switch; double tap 
 
 | Gesture | List | Thread | Dashboard | Usage | Tasks | Your pages |
 |---|---|---|---|---|---|---|
-| Swipe | move | scroll history | pick a "needs you" line | pick a provider or account | pick a task | scroll |
-| Tap | open | answer a question, or jump to latest | twice: allow; a question opens | open a provider; twice on an account: use a reset credit | twice: run now | |
+| Swipe | move | scroll history | next card, or pick what needs you | pick a provider or account | pick a task | scroll |
+| Tap | open | answer a question, or jump to latest | open the card; twice on an approval: allow | open a provider; twice on an account: use a reset credit | twice: run now | |
 | Hold, release | jump to top | record, send | | | | record a change, send |
-| Tap, then hold (menu) | settle, snooze, pages, new page | hands-free, stop, quick replies, settle, pin, cancel send | allow, deny, pages | pages, refresh | pause or resume, pages | update now, hands-free, pages |
+| Tap, then hold (menu) | settle, snooze, pin, pages, new page | hands-free, stop, quick replies, settle, pin, cancel send | allow, deny, pages | pages, refresh | pause or resume, pages | update now, hands-free, pages |
 | Double tap | first page, then exit | back | first page | back to overview, then first page | first page | first page |
 
 ## On the phone
 
-The app's page in the Even Realities app holds everything the glasses don't. Its home screen lists your threads (tap one to open it on the glasses; a yellow star needs you), under a tile for each group of settings:
+The app's page in the Even Realities app holds everything the glasses don't. Its home screen lists your threads (tap one to open it on the glasses; a yellow star needs you; the pin beside it pins or unpins it), under a tile for each group of settings:
 
 | Pages | Display | Alerts | Voice | Machines |
 |---|---|---|---|---|

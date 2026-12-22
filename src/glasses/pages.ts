@@ -2,10 +2,8 @@ import type { PendingRequest } from '../t3/activity'
 import { decide } from './decisions'
 import { isMissing, type Insights, type ScheduledTask } from '../t3/insights'
 import { accountOrder, dedupeAccounts, families, isFree, orderedWindows, shortNames, spanText, windowTag, type LimitAccount } from '../t3/limits'
-import { isBusy } from '../t3/pinned'
-import type { PinnedThread } from '../t3/types'
 import { charWidth, fitWidth, SAFETY_PX, textWidth } from './font'
-import { MARK, markFor } from './screens'
+import { MARK } from './screens'
 
 /** One line of the dashboard or usage page. `select` makes it a choice (the key of what it picks). */
 export interface PageLine {
@@ -149,21 +147,6 @@ export function usageLines(machines: PageMachine[], now: number, driver: string 
 
 // --- dashboard ------------------------------------------------------------------------------
 
-export interface DashboardInput {
-  threads: PinnedThread[]
-  unread: (t: PinnedThread) => boolean
-  step: (t: PinnedThread) => string | null
-  /** What an asking thread is waiting on, when known. */
-  request?: (t: PinnedThread) => PendingRequest | null
-  /** Daily spend limit in dollars; 0 is off. */
-  budget?: number
-  /** Make asking threads choosable, so approvals can be answered from here. */
-  actions?: boolean
-  machines: PageMachine[]
-  now: number
-}
-
-/** The key of a choosable "needs you" line. */
 export const askKey = (t: { machineId: string; id: string }) => `ask:${t.machineId}:${t.id}`
 
 /** A short phrase for what the agent is waiting on: "Run a command?" or the question itself. */
@@ -181,57 +164,20 @@ export function approvalDecisions(request: Extract<PendingRequest, { kind: 'appr
   return decide(request.options.map(o => o.decision))
 }
 
-export function dashboardLines({ threads, unread, step, request, budget = 0, actions = false, machines, now }: DashboardInput): PageLine[] {
-  const lines: PageLine[] = []
-  const marks = threads.map(t => markFor(t.status, t.needsInput, unread(t)))
-  const count = (mark: string) => marks.filter(m => m === mark).length
-  const ask = count('ask'), run = count('run'), fresh = count('new')
-  const summary = [
-    ask ? `${MARK.ask} ${ask} ${ask === 1 ? 'needs' : 'need'} you` : '',
-    run ? `${MARK.run} ${run} running` : '',
-    fresh ? `${MARK.new} ${fresh} new` : '',
-  ].filter(Boolean)
-  lines.push({ text: summary.length ? summary.join('   ') : 'All quiet. Nothing needs you.' })
-
-  for (const t of threads.filter(t => t.needsInput || t.status === 'waiting').slice(0, 4)) {
-    const what = requestSummary(request?.(t))
-    lines.push({ text: `${MARK.ask} ${t.title}${what ? ` · ${what}` : ''}`, ...(actions ? { select: askKey(t) } : { dim: true }) })
-  }
-  for (const t of threads.filter(t => isBusy(t.status) && !t.needsInput && t.status !== 'waiting').slice(0, 3)) {
-    const doing = step(t)
-    lines.push({ text: `${MARK.run} ${t.title}${doing ? ` · ${doing}` : ''}`, dim: true })
-  }
-
-  for (const m of machines) {
-    const host = m.insights.host
-    const stats = !m.online ? 'offline'
-      : host && !isMissing(host)
-        ? `CPU ${host.cpu === null ? '?' : Math.round(host.cpu * 100)}%   RAM ${Math.round(host.usedMemoryBytes / 1e9)} of ${Math.round(host.totalMemoryBytes / 1e9)} GB`
-        : 'connected'
-    lines.push({ text: `${m.online ? MARK.new : MARK.done} ${padTo(m.label, 150)}${stats}` })
-  }
-
-  const todayCost = todaySpend(machines)
-  const spends = machines.map(m => m.insights.usage).filter((u): u is Exclude<typeof u, null | { missing: string }> => Boolean(u) && !isMissing(u))
-  if (spends.length) {
-    const week = spends.reduce((s, u) => s + u.week.costUsd, 0)
-    const toks = spends.reduce((s, u) => s + u.today.tokens, 0)
-    const budgetNote = budget > 0 ? ` of $${budget}` : ''
-    lines.push({ text: `${padTo('Spend', 95)}today ${money(todayCost ?? 0)}${budgetNote} · ${tokens(toks)} tokens · 7 days ${money(week)}` })
-  }
-
-  const pools = families(usageAccounts(machines)).filter(f => f.counted > 0).map(f => {
+/** "Claude 2/6 free · 35% left · Codex 65% left", or nothing when no account reports a limit. */
+export function limitsText(machines: PageMachine[]): string {
+  return families(usageAccounts(machines)).filter(f => f.counted > 0).map(f => {
     const w = f.windows.find(x => x.kind === 'weekly' && !x.label.includes('·')) ?? f.windows[0]
     const left = w ? `${Math.round(100 - w.usedPercent)}% left` : ''
     return f.counted > 1 ? `${f.provider} ${f.free}/${f.counted} free · ${left}` : `${f.provider} ${left}`
-  })
-  if (pools.length) lines.push({ text: `${padTo('Limits', 95)}${pools.join(' · ')}` })
+  }).join(' · ')
+}
 
-  const next = machines.flatMap(m => (m.insights.scheduled && !isMissing(m.insights.scheduled) ? m.insights.scheduled : []))
+/** The scheduled task that runs next. */
+export function nextRun(machines: PageMachine[]): (ScheduledTask & { nextRunAt: string }) | undefined {
+  return machines.flatMap(m => (m.insights.scheduled && !isMissing(m.insights.scheduled) ? m.insights.scheduled : []))
     .filter((t): t is ScheduledTask & { nextRunAt: string } => t.enabled && t.nextRunAt !== null)
     .sort((a, b) => Date.parse(a.nextRunAt) - Date.parse(b.nextRunAt))[0]
-  if (next) lines.push({ text: `${padTo('Next run', 95)}${next.title} · in ${until(next.nextRunAt, now)}` })
-  return lines
 }
 
 /** Today's spend across every machine that reports it, or null when none does. */

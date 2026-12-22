@@ -3,8 +3,7 @@ import { createPortal } from 'react-dom'
 import { Button } from 'even-toolkit/web/button'
 import { Input } from 'even-toolkit/web/input'
 import { Textarea } from 'even-toolkit/web/textarea'
-import { ListItem } from 'even-toolkit/web/list-item'
-import { IcCheck, IcGuideChevronSmallDrillDown, IcGuideChevronSmallDrillIn } from 'even-toolkit/web/icons/svg-icons'
+import { IcCheck, IcEditPin, IcEditUnpin, IcGuideChevronSmallDrillDown, IcGuideChevronSmallDrillIn } from 'even-toolkit/web/icons/svg-icons'
 import { DEFAULT_SERVER } from '../config'
 import type { Fleet } from '../fleet'
 import { clock, markFor, MARK } from '../glasses/screens'
@@ -150,18 +149,30 @@ export const ago = (iso: string) => {
 
 const MARK_LABEL = { run: 'Running', ask: 'Needs you', new: 'New reply', done: 'Done', idle: 'Idle', fail: 'Failed', stop: 'Stopped' } as const
 
-export function ThreadRow({ thread, multi, onOpen }: { thread: PinnedThread; multi: boolean; onOpen: () => void }) {
+/** A thread: tap the row to open it on the glasses, or the pin to pin or unpin it. */
+export function ThreadRow({ thread, multi, pinned, onOpen, onPin }: { thread: PinnedThread; multi: boolean; pinned: boolean; onOpen: () => void; onPin?: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false)
   const mark = markFor(thread.status, thread.needsInput, false)
   const live = mark === 'run' || mark === 'ask'
   const trailing = mark === 'run' && thread.runStartedAt ? clock(Date.now() - Date.parse(thread.runStartedAt)) : ago(thread.updatedAt)
+  const Pin = pinned ? IcEditUnpin : IcEditPin
   return (
-    <ListItem
-      title={thread.title}
-      onPress={onOpen}
-      subtitle={[MARK_LABEL[mark], multi ? thread.machineLabel : '', thread.project || 'No project'].filter(Boolean).join(' · ')}
-      leading={<span className={`inline-flex h-7 w-7 items-center justify-center rounded-[6px] text-[15px] ${mark === 'ask' ? 'bg-accent-warning text-on-warning' : live ? 'text-text' : 'text-text-dim'}`} aria-hidden>{MARK[mark]}</span>}
-      trailing={<span className={`text-[13px] tabular-nums ${live ? 'text-text' : 'text-text-dim'}`}>{trailing}</span>}
-    />
+    <div className="flex items-stretch bg-surface">
+      <button type="button" onClick={onOpen} className={`flex min-w-0 flex-1 cursor-pointer items-center gap-4 py-4 pl-4 text-left ${onPin ? '' : 'pr-4'}`}>
+        <span className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-[15px] ${mark === 'ask' ? 'bg-accent-warning text-on-warning' : live ? 'text-text' : 'text-text-dim'}`} aria-hidden>{MARK[mark]}</span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[15px] tracking-[-0.15px]">{thread.title}</span>
+          <span className="mt-1 block truncate text-[13px] text-text-dim">{[MARK_LABEL[mark], multi ? thread.machineLabel : '', thread.project || 'No project'].filter(Boolean).join(' · ')}</span>
+        </span>
+        <span className={`shrink-0 text-[13px] tabular-nums ${live ? 'text-text' : 'text-text-dim'}`}>{trailing}</span>
+      </button>
+      {onPin && (
+        <button type="button" disabled={busy} aria-label={`${pinned ? 'Unpin' : 'Pin'} ${thread.title}`} onClick={() => { setBusy(true); void onPin().finally(() => setBusy(false)) }}
+          className="flex w-12 shrink-0 cursor-pointer items-center justify-center text-text-dim disabled:opacity-40">
+          <Pin width={24} height={24} />
+        </button>
+      )}
+    </div>
   )
 }
 

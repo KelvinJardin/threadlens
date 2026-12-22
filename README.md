@@ -16,7 +16,13 @@
 
 Run `npm run check` after `npm ci` to run the same lint, test, build and store checks as [GitHub Actions](https://github.com/astorrer/threadlens/actions/workflows/checks.yml). [Contributor workflow](CONTRIBUTING.md) · [Even Hub releases](docs/RELEASING.md) · [Security reporting](SECURITY.md)
 
-## What’s new in 0.3.2
+## What’s new in 0.3.3
+
+- **Swipe through your machines.** The dashboard is now cards: what needs you, all machines, then one per machine. Tap a machine to see only its threads.
+- **More room for threads.** The large clock is gone. Small squares beside the card show your place.
+- **Pin threads from the phone,** or from the Threads menu on the glasses without opening them.
+
+## New in 0.3.2
 
 - **A phone app that looks at home in the Even app.** Settings sit behind tiles on one home screen, with your threads below. Dark mode follows your phone.
 - **Shorter trips through the glasses menu.** Stop and your quick replies come first in a thread. Items that repeated a gesture are gone.

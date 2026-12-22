@@ -138,7 +138,7 @@ describe('menus', () => {
   it('lead with what the screen is for, and leave out the page already showing', async () => {
     const g = await glasses()
     await g.choose('Release notes')
-    expect(g.menu()).toEqual(['Settle', 'Snooze until tomorrow', 'Dashboard', 'Usage', 'Scheduled tasks', 'PRs & deploys', 'New page by voice'])
+    expect(g.menu()).toEqual(['Settle', 'Snooze until tomorrow', 'Unpin thread', 'Dashboard', 'Usage', 'Scheduled tasks', 'PRs & deploys', 'New page by voice'])
     await g.pick('Dashboard')
     expect(g.menu().at(-1)).toBe('Refresh')
     expect(g.menu()).not.toContain('Dashboard')
@@ -210,15 +210,22 @@ describe('answering the agent', () => {
 })
 
 describe('dashboard', () => {
-  it('needs two taps to allow an approval, and a swipe takes back the first', async () => {
+  /** The dashboard, choosing between the threads that need you, with the approval highlighted. */
+  async function choosing() {
     const g = await glasses()
-    const respond = vi.spyOn(g.demo(), 'respond')
     await g.pick('Dashboard')
+    expect(g.text('body')).not.toContain('MacBook Pro')
+    await g.tap()
     await g.choose('Migrate billing')
+    return { g, respond: vi.spyOn(g.demo(), 'respond') }
+  }
+
+  it('needs two taps to allow an approval, and a swipe takes back the first', async () => {
+    const { g, respond } = await choosing()
     await g.tap()
     expect(g.text('status')).toContain('tap again to allow')
     await g.up()
-    await g.choose('Migrate billing')
+    expect(g.text('status')).toContain('tap twice')
     await g.tap()
     expect(respond).not.toHaveBeenCalled()
     await g.tap()
@@ -226,10 +233,7 @@ describe('dashboard', () => {
   })
 
   it('forgets a first tap after a few seconds', async () => {
-    const g = await glasses()
-    const respond = vi.spyOn(g.demo(), 'respond')
-    await g.pick('Dashboard')
-    await g.choose('Migrate billing')
+    const { g, respond } = await choosing()
     await g.tap()
     await g.wait(10_000)
     await g.tap()
@@ -237,15 +241,67 @@ describe('dashboard', () => {
   })
 
   it('denies from the menu, and opens a question to answer it', async () => {
-    const g = await glasses()
-    const respond = vi.spyOn(g.demo(), 'respond')
-    await g.pick('Dashboard')
-    await g.choose('Migrate billing')
+    const { g, respond } = await choosing()
     await g.pick('Deny')
     expect(respond).toHaveBeenCalledWith('d2', 'r-d2', { decision: 'decline' })
     await g.choose('Pick a charting')
     await g.tap()
     expect(g.text('head')).toContain('Pick a charting')
+  })
+
+  it('only opens an approval when answering from the dashboard is off', async () => {
+    const g = await glasses({ settings: { dashboardActions: false } })
+    await g.pick('Dashboard')
+    await g.tap()
+    await g.choose('Migrate billing')
+    expect(g.menu()).not.toContain('Allow')
+    await g.tap()
+    expect(g.text('head')).toContain('Migrate billing')
+  })
+
+  it('swipes to a machine, opens its threads, and backs out a step at a time', async () => {
+    const { g } = await choosing()
+    await g.doubleTap()
+    expect(g.menu()).not.toContain('Allow')
+    await g.down()
+    expect(g.text('selected')).toContain('today')
+    await g.down()
+    expect(g.text('selected')).toContain('today')
+    await g.tap()
+    expect(g.text('selected')).toContain('New thread')
+    await g.open('Release notes')
+    expect(g.text('head')).toContain('Release notes')
+    await g.doubleTap()
+    expect(g.text('selected')).toContain('Release notes')
+    await g.press()
+    expect(g.text('selected')).toContain('New thread')
+    await g.tap()
+    expect(g.text('head')).toContain('New thread')
+    await g.doubleTap()
+    await g.doubleTap()
+    expect(g.text('selected')).toContain('today')
+    await g.up()
+    expect(g.text('selected')).toContain('Needs you')
+    await g.doubleTap()
+    expect(g.text('selected')).toContain('New thread')
+  })
+
+  it('draws the numbers above the cards, and says them in text if the glasses refuse the picture', async () => {
+    const g = await glasses()
+    const send = vi.spyOn(g.bridge, 'updateImageRawData')
+    expect(g.text('side')).not.toContain('○')
+    await g.pick('Dashboard')
+    expect(send).toHaveBeenCalledTimes(3) // your place, the numbers, the time
+    expect(g.text('head')).toBe('')
+    await g.down()
+    expect(send).toHaveBeenCalledTimes(4) // a swipe only moves your place
+    send.mockResolvedValue('sendFailed' as never)
+    await g.pick('Usage')
+    await g.pick('Dashboard')
+    expect(g.text('head')).toMatch(/★ 2\s+▶ \d\s+\$42\.18/)
+    expect(g.text('bar')).toContain('●')
+    await g.pick('Usage')
+    expect(g.text('side')).toContain('○○●')
   })
 })
 
@@ -326,6 +382,16 @@ describe('thread menu', () => {
     await g.choose('Release notes')
     await g.pick('Snooze until tomorrow')
     expect(snooze).toHaveBeenCalledWith('d3', expect.any(String))
+  })
+
+  it('pins and unpins from the list, without opening the thread', async () => {
+    const g = await glasses()
+    await g.choose('Release notes')
+    await g.pick('Unpin thread')
+    expect(g.demo().isPinned('d3')).toBe(false)
+    expect(g.text('selected')).toContain('Release notes')
+    await g.pick('Pin thread')
+    expect(g.demo().isPinned('d3')).toBe(true)
   })
 
   it('shows why an action failed', async () => {
