@@ -5,11 +5,12 @@ import { IcChevronBack, IcFeatAccessControl, IcFeatLearnExplore, IcFeatNotificat
 import type { Fleet, FleetState } from '../fleet'
 import { AlertsTab } from './tabs/AlertsTab'
 import { DisplayTab } from './tabs/DisplayTab'
+import { HelpTab } from './tabs/HelpTab'
 import { MachinesTab } from './tabs/MachinesTab'
 import { PagesTab } from './tabs/PagesTab'
 import { ThreadsTab } from './tabs/ThreadsTab'
 import { VoiceTab } from './tabs/VoiceTab'
-import { REPO_URL, useScrollFocusedIntoView, type Toast } from './ui'
+import { useScrollFocusedIntoView, type Toast } from './ui'
 
 const SCREENS = [
   { id: 'pages', label: 'Pages', Icon: IcFeatLearnExplore },
@@ -17,6 +18,7 @@ const SCREENS = [
   { id: 'alerts', label: 'Alerts', Icon: IcFeatNotification },
   { id: 'voice', label: 'Voice', Icon: IcFeatTranscribe },
   { id: 'machines', label: 'Machines', Icon: IcFeatAccessControl },
+  { id: 'help', label: 'Help', Icon: IcStatusFaqs },
 ] as const
 type ScreenId = typeof SCREENS[number]['id']
 
@@ -105,7 +107,6 @@ export function App({ fleet }: { fleet: Fleet }) {
               {SCREENS.map(({ id, label, Icon }) => (
                 <button key={id} type="button" onClick={() => open(id)} className={TILE}><Icon width={24} height={24} />{label}</button>
               ))}
-              <a href={REPO_URL} target="_blank" rel="noreferrer" className={TILE}><IcStatusFaqs width={24} height={24} />Help</a>
             </nav>
             <ThreadsTab fleet={fleet} state={state} onToast={setToast} />
           </>
@@ -115,6 +116,7 @@ export function App({ fleet }: { fleet: Fleet }) {
         {current?.id === 'alerts' && <AlertsTab fleet={fleet} state={state} />}
         {current?.id === 'voice' && <VoiceTab fleet={fleet} state={state} />}
         {current?.id === 'machines' && <MachinesTab fleet={fleet} state={state} />}
+        {current?.id === 'help' && <HelpTab />}
 
         {/* Room for the last fields to scroll up above the keyboard. */}
         <div data-end className={paired && !current ? 'h-10' : 'h-[60vh]'} />
@@ -123,4 +125,4 @@ export function App({ fleet }: { fleet: Fleet }) {
   )
 }
 
-const TILE = 'flex h-24 cursor-pointer flex-col items-start justify-between rounded-[6px] bg-surface p-3 text-left text-[15px] tracking-[-0.15px] text-text no-underline active:bg-surface-light'
+const TILE = 'flex h-24 cursor-pointer flex-col items-start justify-between rounded-[6px] bg-surface p-3 text-left text-[15px] tracking-[-0.15px] text-text active:bg-surface-light'
