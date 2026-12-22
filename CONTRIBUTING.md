@@ -4,6 +4,8 @@ Thread Lens is an independent T3 Code client for Even Realities G2. Changes that
 
 ## Already have a fork?
 
+[Meet the other G2 developers and share a test result](https://github.com/astorrer/threadlens/issues/1).
+
 Link your commit or pull request in [an issue](https://github.com/astorrer/threadlens/issues). Include what you tested, which parts you want to share and any work you want to keep experimental. A focused patch is easiest to review. If your change also fits [T3 Code G2](https://github.com/xrehpicx/t3-g2), link the upstream work so we can test it together.
 
 For imports, preserve the author with a cherry-pick where practical. For adaptations, link the source commit, describe what changed and credit the source author in NOTICE and the README. Keep the license and any applicable notices. Never commit personal package IDs, server addresses or credentials.

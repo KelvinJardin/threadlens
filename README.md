@@ -60,6 +60,6 @@ New installs use **Auto** for new threads. Set your preference in **Voice → Pe
 | [h3cz](https://github.com/h3cz/t3-g2) | [Reliable voice cancellation, destination capture and controller tests](https://github.com/xrehpicx/t3-g2/pull/5) |
 | [tootster](https://github.com/tootster/t3-g2) | [Markdown table formatting](https://github.com/tootster/t3-g2/commit/865ad20) adapted to the Thread Lens reader |
 
-Have a patch in another fork or a G2 to test with? [Join the shared effort](CONTRIBUTING.md). We focus on T3 workflows that benefit from being on the glasses.
+Have a patch in another fork or a G2 to test with? [Join the shared effort](https://github.com/astorrer/threadlens/issues/1). We focus on T3 workflows that benefit from being on the glasses.
 
 [MIT license](LICENSE) · [Notices](NOTICE). Independent of Even Realities and T3 Tools.
