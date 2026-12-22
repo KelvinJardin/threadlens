@@ -21,7 +21,7 @@ import { clipWidth, fitWidth, SAFETY_PX, textWidth, wrapWidth } from './font'
 import {
   age, alignRight, BAR_W, MARK, plainText, chatBar, chatLines, clock, FULL_W, LIST_ROWS, listLayers,
   listHeader, listStart, levelGlyph, markFor, rowsH, rowY, scrollbar, spinner, TEXT_W, THREAD_BODY_ROWS,
-  attentionFirst, buildRows, CLOCK_W, formatClock, listDetail, loadedFor, PAGE_SIZE, TITLE_SIDE_W, titleBadge, SEP_KEY, type ListRow,
+  buildRows, orderThreads, CLOCK_W, formatClock, listDetail, loadedFor, PAGE_SIZE, TITLE_SIDE_W, titleBadge, SEP_KEY, type ListRow,
   approvalView, choiceLayers, choiceStart, DONE_KEY, questionView, type AnswerView,
 } from './screens'
 import { freshWarnings, overBudget, snapshotOf, summarize, threadAlerts, type Alert, type SnapMap } from './alerts'
@@ -312,10 +312,8 @@ export class GlassesController {
   private get pinnedList() { return this.allPinned.filter(this.inScope) }
   private get otherList() { return this.allOthers.filter(this.inScope) }
 
-  /** Pinned threads, then the rest, each with what needs you and what is new on top. */
-  private get threads(): PinnedThread[] {
-    return [...attentionFirst(this.pinnedList, this.unread), ...attentionFirst(this.otherList, this.unread)]
-  }
+  private get order() { return orderThreads(this.pinnedList, this.otherList, this.unread, this.fleet.state.settings.groupByProject) }
+  private get threads(): PinnedThread[] { return this.order.threads }
 
   private unread = (thread: PinnedThread) => thread.updatedAt > (this.seen[keyOf(thread)] ?? '')
 
@@ -469,16 +467,21 @@ export class GlassesController {
   private rows(): ListRow[] {
     const { listFields } = this.fleet.state.settings
     const several = this.fleet.state.machines.length > 1
-    const detail = (t: PinnedThread) => listDetail(listFields, t, this.machineOf(t)?.glance(t.id), several)
-    return buildRows(this.threads, this.unread, Date.now(), detail, this.loaded, this.pinnedList.length)
+    const { threads, headings } = this.order
+    // Under a project's heading, the project beside each title says nothing new.
+    const firstHeading = this.fleet.state.settings.groupByProject ? Math.min(...headings.keys()) : Infinity
+    const headed = new Set(threads.slice(firstHeading))
+    const detail = (t: PinnedThread) => listDetail(headed.has(t) ? listFields.filter(f => f !== 'project') : listFields, t, this.machineOf(t)?.glance(t.id), several)
+    return buildRows(threads, this.unread, Date.now(), detail, this.loaded, headings)
   }
 
   /** Tells each machine which threads the list is showing, so it can follow what they are doing. */
   private watchVisible() {
     const { listFields } = this.fleet.state.settings
     const wants = { activity: listFields.includes('activity'), reply: listFields.includes('reply') }
-    // Rows are `+ New thread` then the threads; keep a little beyond the window so scrolling is instant.
-    const shown = this.threads.slice(0, this.loaded).slice(Math.max(0, this.listTop - 1), this.listTop + LIST_ROWS + 1)
+    // Keep a little beyond the window so scrolling is instant.
+    const near = new Set(this.rows().slice(Math.max(0, this.listTop - 1), this.listTop + LIST_ROWS + 2).map(r => r.key))
+    const shown = this.threads.filter(t => near.has(keyOf(t)))
     for (const machine of this.fleet.state.machines) {
       const machineObject = this.fleet.machine(machine.id)
       machineObject?.watch(wants.activity || wants.reply ? shown.filter(t => t.machineId === machine.id) : [], wants)
@@ -500,7 +503,10 @@ export class GlassesController {
     const rows = this.rows()
     const cursor = this.cursor(rows)
     this.listTop = listStart(rows.length, cursor, this.listTop)
-    const bar = scrollbar(this.threads.length + 1 + (this.pinnedList.length && this.otherList.length ? 1 : 0), this.listTop, LIST_ROWS)
+    // Scrolling up to the first thread under a heading brings the heading with it.
+    if (this.listTop === cursor && rows[cursor - 1]?.key === SEP_KEY) this.listTop--
+    const { threads, headings } = this.order
+    const bar = scrollbar(threads.length + 1 + headings.size, this.listTop, LIST_ROWS)
     const width = FULL_W - (bar.thumb ? BAR_W + 4 : 0)
     const { dim, bright } = listLayers(rows, cursor, this.listTop, width)
     const machines = this.fleet.state.machines.map(m => ({ label: m.label, connected: m.link === 'live' }))
@@ -996,12 +1002,12 @@ export class GlassesController {
   private moveCursor(delta: number) {
     const rows = this.rows()
     let next = Math.max(0, Math.min(rows.length - 1, this.cursor(rows) + delta))
-    if (rows[next].key === SEP_KEY) next += delta // the divider is a label, not a choice
+    if (rows[next].key === SEP_KEY) next += Math.sign(delta) // a heading is a label, not a choice
     next = Math.max(0, Math.min(rows.length - 1, next))
     this.cursorKey = rows[next].key
     // Reached the last loaded thread: load the next page, so there is always more below.
-    const sepAbove = rows.some((r, i) => r.key === SEP_KEY && i < next)
-    this.loaded = loadedFor(this.loaded, next - (sepAbove ? 1 : 0), this.threads.length)
+    const headingsAbove = rows.slice(0, next).filter(r => r.key === SEP_KEY).length
+    this.loaded = loadedFor(this.loaded, next - headingsAbove, this.threads.length)
     void this.renderList()
   }
 

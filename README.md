@@ -16,7 +16,11 @@
 
 Run `npm run check` after `npm ci` to run the same lint, test, build and store checks as [GitHub Actions](https://github.com/astorrer/threadlens/actions/workflows/checks.yml). [Contributor workflow](CONTRIBUTING.md) · [Even Hub releases](docs/RELEASING.md) · [Security reporting](SECURITY.md)
 
-## What’s new in 0.3.5
+## What’s new in 0.3.6
+
+- **Threads by project.** Turn on **Group by project** under Display on the phone to list threads under a heading for each project, on the glasses and the phone. What needs you and your pinned threads stay on top.
+
+## New in 0.3.5
 
 - **Swipe through your machines.** The dashboard is now cards: what needs you, all machines, then one per machine. Tap a machine to see only its threads.
 - **More room for threads.** The large clock is gone. Time and counts sit on the left, and small squares beside the card show your place.

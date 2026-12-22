@@ -45,6 +45,9 @@ export function DisplayTab({ fleet, state }: { fleet: Fleet; state: FleetState }
           <Select title="Clock" value={s.clock} options={CLOCKS} onValueChange={clock => void fleet.updateSettings({ clock: clock as ClockFormat })} />
         </Row>
       </Section>
+      <Section label="Thread list" note="Threads that need you and pinned threads stay on top. Applies on the glasses and here.">
+        <ToggleRow label="Group by project" hint="A heading for each project." checked={s.groupByProject} onChange={groupByProject => void fleet.updateSettings({ groupByProject })} />
+      </Section>
       <Section label="Usage page" note="Limits for a single model, such as “Weekly · Fable”. Off also leaves them out of the dashboard and warnings.">
         <ToggleRow label="Show per-model limits" checked={s.perModelLimits} onChange={perModelLimits => void fleet.updateSettings({ perModelLimits })} />
       </Section>

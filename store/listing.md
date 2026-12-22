@@ -59,9 +59,9 @@ An independent client; not affiliated with T3 Tools or Even Realities.
 
 **Connections** — Traffic to a paired T3 Connect address passes through the managed tunnel.
 
-## Release notes (0.3.5)
+## Release notes (0.3.6)
 
-The dashboard is now a set of cards you swipe: what needs you, all machines, then one card per machine. Tap a machine to see only its threads. Time and counts sit on the left, and small squares show your place. Each machine shows its own usage limits, and limit alerts name the machine. Pin or unpin a thread from the phone app, or from the Threads menu on the glasses.
+You can now list threads under a heading for each project, on the glasses and the phone. Turn on Group by project under Display. Threads that need you and pinned threads stay on top.
 
 ## Reviewer notes
 

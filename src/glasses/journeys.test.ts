@@ -125,6 +125,23 @@ describe('getting around', () => {
     expect(g.text('head')).toContain('Spike: cache')
   })
 
+  it('lists the other threads under their projects when asked, and swipes past the headings', async () => {
+    const g = await glasses({ settings: { groupByProject: true } })
+    const seen = new Set<string>()
+    for (let i = 0; i < 25; i++) {
+      await g.down()
+      expect(g.text('selected')).not.toBe('')
+      expect(g.text('selected')).not.toContain('──')
+      seen.add(g.text('selected'))
+    }
+    expect(seen.size).toBe(g.fleet.state.threads.length + g.fleet.state.others.length)
+    expect(g.text('body')).not.toContain('Other threads')
+    expect(g.text('body')).toMatch(/── (storefront|billing-api) ──/)
+    // Going back up, the first thread of a project brings its heading along.
+    for (let i = 0; i < 25; i++) await g.up()
+    expect(g.text('selected')).toContain('New thread')
+  })
+
   it('jumps to the top of the list', async () => {
     const g = await glasses()
     await g.choose('Onboarding')
