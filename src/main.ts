@@ -44,6 +44,9 @@ if (boot.startPage && fleet.state.settings.pages.includes(boot.startPage as neve
   await fleet.updateSettings({ startPage: boot.startPage as never })
 }
 
+// Removes read-aloud audio kept over an hour, each time the app opens.
+void import('./audio/speechCache').then(m => m.speechCache())
+
 if (bridge) await new GlassesController(sdk, bridge, fleet, store).start()
 
 if (boot.openId && bridge) setTimeout(() => void fleet.openOnGlasses(fleet.defaultMachine?.id ?? '', boot.openId!), 1500)
