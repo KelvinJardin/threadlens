@@ -2065,7 +2065,7 @@ export class GlassesController {
       if (said === undefined && !(await this.waitForWords(words))) return this.showNotice('Cancelled.', 2000)
       const text = await words
       if (this.answer !== a) return
-      if (text === null) return this.showNotice('To say approve or deny, set up speech to text in T3 (Settings → Voice).', 5000)
+      if (text === null) return this.showNotice('First set up speech to text in T3 (Settings → Voice).', 5000)
       if (text === '') return nothingHeard()
       const decision = approvalFromWords(text, options)
       if (!decision) return this.showNotice(clipWidth(`Heard “${text}”. Say approve or deny.`, FULL_W), 5000)
