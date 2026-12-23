@@ -7,7 +7,7 @@ import type {
 import { holdInput, startSendHold, type SendHold } from '../audio/hold'
 import { speaker } from '../audio/speaker'
 import { speechText } from '../t3/readAloud'
-import { followTop, lineMap, type LineOf } from './follow'
+import { followTop, lineMap, offsetAtLine, type LineOf } from './follow'
 import { Recorder } from '../audio/recorder'
 import { AUDIO_PROBLEM_TEXT, audioProblem, durationMs, peak, pcm16ToWav } from '../audio/wav'
 import type { Fleet, FleetState } from '../fleet'
@@ -109,7 +109,7 @@ const MENU_OPEN_ALERT = 14
 const MENU_PIN = 19
 /** Read aloud. Clear of the pages (20 up), quick replies (40 up) and suggestions (60 up). */
 const MENU_READ_LATEST = 70
-const MENU_READ_SCREEN = 71
+const MENU_READ_HERE = 71
 const MENU_STOP_READING = 72
 const MENU_AUTO_READ = 73
 
@@ -150,10 +150,21 @@ function shorten(text: string, max: number): string {
 const bottomAnchor = (lines: string[], rows: number) =>
   lines.length ? [...Array(Math.max(0, rows - lines.length)).fill(''), ...lines].join('\n') : ''
 
-/** A reply being read in the open thread, or the page being shown; `map` caches the line lookup. */
-type Follow = ({ kind: 'thread'; key: string; messageId: ThreadMessage['id'] } | { kind: 'page'; page: string }) & { spoken: string; map?: { sig: string; lineOf: LineOf } }
+/**
+ * A reply being read in the open thread, or the page being shown; `map` caches the line lookup. With
+ * `from`, everything is read from that line on, counted from the reply's first line, to the thread's end.
+ */
+type Follow = ({ kind: 'thread'; key: string; messageId: ThreadMessage['id']; from?: number } | { kind: 'page'; page: string }) & { spoken: string; map?: { sig: string; lineOf: LineOf } }
 /** `origin` is the thread or page it came from (`thread:<key>`, `page:<id>`): leaving it stops the reading. */
 interface ReadItem { machine: Machine; text: string; label: string; follow?: Follow; origin?: string }
+
+type Spans = Map<ThreadMessage['id'], [number, number]>
+
+/** Chat lines as they are said: your own messages start with "You:", those between agents lose their mark. */
+function saidLines(lines: string[], spans: Spans): string[] {
+  const inReply = new Set([...spans.values()].flatMap(([start, count]) => Array.from({ length: count }, (_, i) => start + i)))
+  return lines.map((line, i) => (inReply.has(i) ? line : line.replace(/^> /, 'You: ').replace(new RegExp(`^${AGENT_MARK} `), '')))
+}
 
 /** Said after a reply when the thread stopped for a reason other than finishing. */
 const HOW_SPOKEN: Record<FinishedHow, string> = { done: '', asking: 'It is waiting for you.', failed: 'The run failed.' }
@@ -1211,7 +1222,7 @@ export class GlassesController {
   }
 
   /** Chat lines, naming the sending thread for agent-to-agent messages. */
-  private chat(spans?: Map<ThreadMessage['id'], [number, number]>) {
+  private chat(spans?: Spans) {
     const machine = this.current && this.machineOf(this.current)
     return chatLines(this.live.messages, undefined, undefined, id => machine?.shell.threads.get(id)?.title, this.fleet.state.settings.density !== 'compact', fitNote(this.fleet.state.settings), spans)
   }
@@ -1229,7 +1240,7 @@ export class GlassesController {
     const busy = isBusy(thread.status)
     const canOperate = !!this.machineOf(thread)?.canOperateTasks
     const rows = THREAD_BODY_ROWS
-    const spans = new Map<ThreadMessage['id'], [number, number]>()
+    const spans: Spans = new Map()
     const lines = this.chat(spans)
     this.scroll = contentChanged(this.scroll, lines.length, rows)
     const reading = this.followThread(lines, spans, rows)
@@ -1692,7 +1703,7 @@ export class GlassesController {
     if (!this.readSettings.enabled || this.recorder.busy || this.hold) return []
     const auto: [number, string] = [MENU_AUTO_READ, this.readSettings.autoRead ? 'Turn off auto-read' : 'Turn on auto-read']
     if (speaker.busy) return [[MENU_STOP_READING, 'Stop reading'], auto]
-    if (this.screen === 'thread') return [[MENU_READ_LATEST, 'Read latest reply'], [MENU_READ_SCREEN, 'Read this screen'], auto]
+    if (this.screen === 'thread') return [[MENU_READ_LATEST, 'Read latest reply'], [MENU_READ_HERE, 'Read from here'], auto]
     return [[MENU_READ_LATEST, 'Read this page'], auto]
   }
 
@@ -1710,22 +1721,26 @@ export class GlassesController {
     await this.showNotice(readAloud.autoRead ? `Auto-read on: new replies in ${scope} are read aloud` : 'Auto-read off', 3500)
   }
 
-  /** What to read: the newest reply (on a page, the page) or the lines on screen now. */
-  private readTarget(what: 'latest' | 'screen'): ReadItem | string {
+  /** What to read: the newest reply (on a page, the page), or the thread from the first line on screen to its end. */
+  private readTarget(what: 'latest' | 'here'): ReadItem | string {
     const { skipCode } = this.readSettings
     if (this.screen === 'thread' && this.current) {
       const machine = this.machineOf(this.current)
       if (!machine) return 'This machine is not paired.'
-      if (what === 'screen') {
-        const view = visible(this.chat(), this.scroll, THREAD_BODY_ROWS)
-        const text = view.lines.map(line => line.replace(/^> /, 'You: ').replace(new RegExp(`^${AGENT_MARK} `), '')).join('\n')
-        return { machine, text: speechText(text, skipCode), label: 'screen', origin: `thread:${keyOf(this.current)}` }
+      const key = keyOf(this.current)
+      const ending = this.current.status === 'failed' ? HOW_SPOKEN.failed : requestSpeech(this.live.requests[0])
+      if (what === 'here') {
+        const spans: Spans = new Map()
+        const lines = this.chat(spans)
+        const start = Math.max(0, lines.length - this.scroll.fromBottom - THREAD_BODY_ROWS)
+        const text = [this.speechFrom(start, lines, spans), ending].filter(Boolean).join('\n\n')
+        // Tied to the reply it starts in (or the first one after), so it holds when messages above it go.
+        const anchor = [...spans].findLast(([, [first]]) => first <= start) ?? [...spans][0]
+        return { machine, text, label: 'from here', origin: `thread:${key}`, follow: anchor && { kind: 'thread', key, messageId: anchor[0], from: start - anchor[1][0], spoken: text } }
       }
       const reply = this.live.messages.findLast(m => m.role === 'assistant' && m.text.trim())
       if (!reply) return 'No reply to read yet.'
-      const ending = this.current.status === 'failed' ? HOW_SPOKEN.failed : requestSpeech(this.live.requests[0])
       const text = [speechText(reply.text, skipCode), ending].filter(Boolean).join('\n\n')
-      const key = keyOf(this.current)
       return { machine, text, label: reply.streaming ? 'reply so far' : 'latest reply', follow: { kind: 'thread', key, messageId: reply.id, spoken: text }, origin: `thread:${key}` }
     }
     const meta = this.page && isThreadPage(this.page) ? this.threadPage(this.page) : undefined
@@ -1737,7 +1752,21 @@ export class GlassesController {
     return { machine, text, label: 'page', follow: { kind: 'page', page: meta.id, spoken: text }, origin: `page:${meta.id}` }
   }
 
-  private readAloud(what: 'latest' | 'screen') {
+  /** The thread as words from line `start` on. Replies are read from their own text, so code can be skipped. */
+  private speechFrom(start: number, lines: string[], spans: Spans): string {
+    const parts: string[] = []
+    const said = saidLines(lines, spans)
+    for (let i = start; i < lines.length; i++) {
+      const [id, [first, count]] = [...spans].find(([, [at, n]]) => i >= at && i < at + n) ?? [null, [i, 1]]
+      if (id === null) { parts.push(said[i]); continue }
+      const reply = speechText(this.live.messages.find(m => m.id === id)?.text ?? '', this.readSettings.skipCode)
+      parts.push(i === first ? reply : reply.slice(offsetAtLine(reply, lines.slice(first, first + count), i - first)))
+      i = first + count - 1
+    }
+    return parts.filter(part => part.trim()).join('\n\n')
+  }
+
+  private readAloud(what: 'latest' | 'here') {
     const target = this.readTarget(what)
     if (typeof target === 'string') return this.showNotice(target, 3000)
     return this.startReading(target)
@@ -1810,15 +1839,16 @@ export class GlassesController {
   }
 
   /** While a reply in this thread is read, keep the line being spoken on screen (see followTop). Returns that line. */
-  private followThread(lines: string[], spans: Map<ThreadMessage['id'], [number, number]>, rows: number): number | null {
+  private followThread(lines: string[], spans: Spans, rows: number): number | null {
     const f = this.follow
     if (f?.kind !== 'thread' || !this.current || f.key !== keyOf(this.current)) return null
     const span = spans.get(f.messageId)
     if (!span) return null
     const offset = this.followOffset()
     if (offset === null) return null
-    const shown = lines.slice(span[0], span[0] + span[1])
-    const line = span[0] + this.lineOf(f, shown)(offset)
+    const first = Math.max(0, span[0] + (f.from ?? 0))
+    const shown = f.from === undefined ? lines.slice(first, first + span[1]) : saidLines(lines, spans).slice(first)
+    const line = first + this.lineOf(f, shown)(offset)
     const total = lines.length
     const top = followTop(line, Math.max(0, total - this.scroll.fromBottom - rows), rows, total)
     const fromBottom = Math.max(0, total - top - rows)
@@ -2171,8 +2201,8 @@ export class GlassesController {
         void this.refreshThreadPage()
       } else if (item === MENU_READ_LATEST) {
         void this.readAloud('latest')
-      } else if (item === MENU_READ_SCREEN) {
-        void this.readAloud('screen')
+      } else if (item === MENU_READ_HERE) {
+        void this.readAloud('here')
       } else if (item === MENU_STOP_READING) {
         speaker.stop()
       } else if (item === MENU_AUTO_READ) {

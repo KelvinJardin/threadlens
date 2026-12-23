@@ -57,6 +57,13 @@ export function lineMap(spoken: string, lines: readonly string[]): LineOf {
   }
 }
 
+/** Where in the spoken text shown line `line` starts: its first word that is on that line or below it. */
+export function offsetAtLine(spoken: string, lines: readonly string[], line: number): number {
+  const lineOf = lineMap(spoken, lines)
+  for (const m of spoken.matchAll(/\S+/g)) if (lineOf(m.index) >= line) return m.index
+  return spoken.length
+}
+
 /**
  * The first shown line while the voice is on `line`. The view stays put while the voice reads down it,
  * and only when the voice reaches the second-to-last row (or is off screen) does it move on a whole
