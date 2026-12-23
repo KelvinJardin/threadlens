@@ -19,6 +19,7 @@ import { isBusy } from '../t3/pinned'
 import { offered, type Suggestion } from '../t3/suggestion'
 import type { PinnedThread } from '../t3/types'
 import { clipWidth, fitWidth, SAFETY_PX, textWidth, wrapWidth } from './font'
+import { approvalFromWords, projectFromWords } from './voiceIntent'
 import {
   age, alignRight, BAR_W, MARK, plainText, chatBar, chatLines, clock, FULL_W, LIST_ROWS, listLayers,
   listHeader, listStart, levelGlyph, markFor, rowsH, rowY, scrollbar, spinner, TEXT_W, THREAD_BODY_ROWS,
@@ -1242,6 +1243,9 @@ export class GlassesController {
     return questionView(q, a.q, a.request.questions.length, a.chosen[q.id] ?? [], Boolean(a.voiced[q.id]))
   }
 
+  /** A spoken approval needs its words on the glasses; an agent cannot be handed the recording. */
+  private get canSayApproval() { return this.fleet.state.settings.transcribeOnServer }
+
   private answerHint(): { text: string; brightness: number } {
     if (this.recorder.busy || this.sending || this.hold || this.notice) return this.statusRow(false)
     const a = this.answer
@@ -1249,7 +1253,7 @@ export class GlassesController {
     if (!a || !view) return { text: 'swipe: next · tap: choose · 2x: back', brightness: DIM }
     // Where you are among the options, so it is clear there are more to swipe to.
     const where = view.rows.length > 1 ? `${Math.min(a.cursor + 1, view.rows.length)}/${view.rows.length}  ` : ''
-    if (a.request.kind === 'approval') return { text: `${where}swipe: next · tap: choose · 2x: back`, brightness: DIM }
+    if (a.request.kind === 'approval') return { text: `${where}swipe: next · tap: choose · ${this.canSayApproval ? 'hold: say approve or deny' : '2x: back'}`, brightness: DIM }
     const q = a.request.questions[a.q]
     return { text: `${where}swipe: next · tap: ${q.multiSelect ? 'tick · Done to go on' : 'choose'} · hold: say it`, brightness: DIM }
   }
@@ -1653,7 +1657,7 @@ export class GlassesController {
 
   private async startRecording() {
     if (this.hold) return
-    if (this.screen === 'answer' && this.answer?.request.kind !== 'question') return
+    if (this.screen === 'answer' && !(this.answer?.request.kind === 'question' || (this.answer && this.canSayApproval))) return
     const onPage = this.screen === 'list' && this.page !== null && isThreadPage(this.page)
     if ((this.screen !== 'thread' && this.screen !== 'compose' && this.screen !== 'answer' && !onPage) || this.sending) return
     if (this.recorder.busy && !this.recorder.paused) return
@@ -1731,6 +1735,18 @@ export class GlassesController {
       delete a.chosen[q.id]
       return this.nextQuestion()
     }
+    if (this.screen === 'answer' && this.answer?.request.kind === 'approval') {
+      const a = this.answer
+      const { options } = this.answer.request
+      if (said === undefined && !(await this.waitForWords(words))) return this.showNotice('Cancelled.', 2000)
+      const text = await words
+      if (this.answer !== a) return
+      if (text === null) return this.showNotice('To say approve or deny, set up speech to text in T3 (Settings → Voice).', 5000)
+      if (text === '') return nothingHeard()
+      const decision = approvalFromWords(text, options)
+      if (!decision) return this.showNotice(clipWidth(`Heard “${text}”. Say approve or deny.`, FULL_W), 5000)
+      return this.confirmSpoken(a, decision, options.find(o => o.decision === decision)!.label)
+    }
     // Where it goes is decided now, not after the wait: the user may open another thread meanwhile.
     const target = this.voiceTarget()
     if (!target) return this.showNotice('This thread is no longer available.')
@@ -1773,6 +1789,28 @@ export class GlassesController {
     } finally {
       if (this.queued === target) { this.queued = null; this.heard = null }
     }
+  }
+
+  /** Shows the option the words chose, with the same time to cancel as a voice message, then answers. */
+  private async confirmSpoken(answer: NonNullable<typeof this.answer>, decision: string, label: string) {
+    const delay = this.fleet.state.settings.sendDelay
+    const thread = this.current
+    if (delay > 0) {
+      const hold = startSendHold(() => void this.refresh(), delay)
+      this.hold = hold
+      this.heard = label
+      void this.refresh()
+      const result = await hold.done
+      if (this.hold === hold) this.hold = null
+      this.heard = null
+      if (result !== 'sent') {
+        this.cancelledAt = Date.now()
+        return this.showNotice('Cancelled. Nothing was sent.', 3000)
+      }
+    }
+    // The phone can open another thread meanwhile, or the request can be answered elsewhere.
+    if (this.screen !== 'answer' || this.answer !== answer || this.current?.id !== thread?.id) return this.showNotice('That request is no longer open. Nothing was sent.', 3000)
+    return this.submitAnswer({ decision })
   }
 
   /** Where a voice message recorded on this screen goes, or null if there is nowhere to send it. */
@@ -1837,7 +1875,15 @@ export class GlassesController {
     const machine = target.machineId ? this.fleet.machine(target.machineId) : undefined
     if (!machine) throw new Error('No T3 machine paired.')
     // Only what was captured when the recording stopped: the phone may have changed project or machine since.
-    const { forPage, updates, settings, project } = target
+    const { forPage, updates } = target
+    let { settings, project } = target
+    // "In web app, add dark mode": the project comes from the words, for this thread only.
+    const named = 'text' in voice && !forPage ? projectFromWords(voice.text, machine.projects()) : null
+    if (named) {
+      settings = { ...settings, projectId: named.project.id }
+      project = named.project.title
+      voice = { text: named.rest }
+    }
     const stamp = new Date().toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
     // Words name the thread. A recording cannot: its text is our transcription prompt, so it keeps the time.
     const words = 'text' in voice ? voice.text.replace(/\s+/g, ' ').trim() : ''
@@ -1866,12 +1912,14 @@ export class GlassesController {
       return this.switchPage(id)
     }
     this.sending = false
-    if (!stillComposing()) return this.showNotice(`● started: ${title}`, 3000)
+    const where = named ? ` in ${project}` : ''
+    if (!stillComposing()) return this.showNotice(clipWidth(`● started${where}: ${title}`, FULL_W), 3000)
     // The new thread may not be in the feed yet; open it from what we know and let the stream fill in.
     await this.open(machine.thread(threadId) ?? {
       machineId: machine.id, machineLabel: machine.record.label, id: threadId, title, project,
       status: 'starting', needsInput: false, updatedAt: new Date().toISOString(), runStartedAt: new Date().toISOString(),
     })
+    if (named) await this.showNotice(clipWidth(`● new thread in ${project}`, FULL_W), 3000)
   }
 
   /** Keeps what was said; the user can continue, send, or discard. */

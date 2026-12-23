@@ -11,8 +11,8 @@ Swipe to move, tap to choose and double tap to go back. Tap and then hold to ope
 | Needs you card | If several threads are waiting, tap, then swipe to one. Tap an approval twice to allow it, or use **Allow** and **Deny** in the menu. A question opens its thread. |
 | Usage | Swipe to a provider and tap to list its accounts. Accounts signed in on one machine are named after it. |
 | Open thread | Use the menu to pin or unpin, settle, or stop an active run. Pinning changes T3’s own pinned list. |
-| New thread | Swipe to choose a project. When several machines are paired, tap to switch between machine and project. Hold to record your request. |
-| Pending question | Tap to open it, swipe through choices, then tap to select. For an approval, read the action before choosing a decision. |
+| New thread | Swipe to choose a project. When several machines are paired, tap to switch between machine and project. Hold to record your request. Start with "In" and a project's name to send it to that project. |
+| Pending question | Tap to open it, swipe through choices, then tap to select. For an approval, read the action before choosing a decision, or hold and say **approve** or **deny**. |
 | Reading history | Swipe back to review older output. Tap to jump to the latest reply. For faster scrolling, select **Display → Each swipe scrolls → A whole screen**. |
 
 ![A dashboard card with two threads that need you](https://raw.githubusercontent.com/astorrer/threadlens/main/assets/screenshots/dashboard.png)
