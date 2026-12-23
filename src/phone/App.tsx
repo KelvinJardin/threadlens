@@ -86,7 +86,7 @@ export function App({ fleet }: { fleet: Fleet }) {
           )
           : (
             <>
-              <h1 className="m-0 flex flex-1 items-center gap-2 px-1 text-[20px] font-normal tracking-[-0.4px]"><img src={icon} width="24" height="24" alt="" className="[image-rendering:pixelated] dark:invert" />Thread Lens</h1>
+              <h1 className="m-0 flex flex-1 items-center gap-2 px-1 text-[20px] font-normal tracking-[-0.4px]"><img src={icon} width="24" height="24" alt="" className="[image-rendering:pixelated] dark:invert" />Thread Lens Dev</h1>
               <span className="flex items-center gap-2 px-1 text-[13px] text-text-dim">
                 <StatusDot connected={state.machines.length > 0 && live === state.machines.length} />
                 {state.phase === 'loading' ? 'Starting…' : status}

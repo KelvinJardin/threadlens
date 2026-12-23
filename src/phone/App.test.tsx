@@ -111,7 +111,7 @@ describe('phone in demo mode', () => {
     expect(screen.queryByText('Pinned')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Back' }))
     await screen.findByText('Pinned')
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Thread Lens')
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Thread Lens Dev')
   })
 
   it('shows minimal scopes and supports read-only pairing without submitting', async () => {
