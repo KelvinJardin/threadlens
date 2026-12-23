@@ -8,6 +8,8 @@
  */
 
 export const WIDGET_KEY_STORAGE = 't3g2.widgetKey'
+/** The glasses pop-up choices, as JSON, sent to the bridge with each widget request. */
+export const NOTIFY_PREFS_STORAGE = 't3g2.notifyPrefs'
 
 /** Card 352x288 and Expanded 576x288; the firmware font draws 28 px lines. */
 const LINE = 28
@@ -70,19 +72,30 @@ function view(boxes: Box[], width: number) {
 
 export const LAYOUT = { card: view(CARD, CARD_W), expanded: view(EXPANDED, EXPANDED_W) }
 
+/** The bridge's notify URL, next to its widget URL: https://host:8444/widget → https://host:8444/notify. */
+export function notifyEndpoint(widgetEndpoint: string): string {
+  const url = new URL(widgetEndpoint)
+  url.pathname = url.pathname.replace(/[^/]*$/, 'notify')
+  url.search = ''
+  return url.toString()
+}
+
 export function widgetManifest(endpoint: string) {
   return {
     layout: 'layout.json',
     config: {
       key: { type: 'string', source: { localStorage: WIDGET_KEY_STORAGE }, required: false },
+      prefs: { type: 'string', source: { localStorage: NOTIFY_PREFS_STORAGE }, required: false },
     },
     data: {
       interval: 60,
       endpoint,
-      request: { method: 'GET', query: { key: { from: 'config.key' } } },
+      request: { method: 'GET', query: { key: { from: 'config.key' }, prefs: { from: 'config.prefs' } } },
       responseMap: Object.fromEntries(WIDGET_FIELDS.map(f => [f, `$.${f}`])),
     },
-    defaultData: { config: { key: '' }, response: DEFAULT_DATA },
+    // Glasses pop-ups when a thread needs you, polled by the Even app even when this app is closed.
+    notify: { interval: 60, endpoint: notifyEndpoint(endpoint) },
+    defaultData: { config: { key: '', prefs: '' }, response: DEFAULT_DATA },
     bindings: Object.fromEntries(WIDGET_FIELDS.map(f => [f, { from: `data.${f}` }])),
   }
 }

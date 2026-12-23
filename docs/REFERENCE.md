@@ -182,6 +182,17 @@ Without `VITE_WIDGET_ENDPOINT`, builds have no widget, as before.
 
 Until the key is set, the widget says "Set the widget key on the phone". If it shows "T3 offline", the bridge cannot reach T3: run `curl "https://…:8444/health?key=$WIDGET_KEY"` to see each machine, and `journalctl --user -u thread-lens-bridge` for errors.
 
+### 7. Glasses pop-ups
+
+The bridge can also send pop-ups that show while Thread Lens is closed: a thread asks something, a pinned thread finishes, a thread fails, a limit passes or today's spend passes your budget. The Even app asks the bridge for them about once a minute, and holds them while an Even Hub app is open on the glasses.
+
+1. Finish the widget setup above. A phone gets pop-ups only after it has loaded the widget with the right key.
+2. In the Even app, turn on glasses notifications for Thread Lens.
+3. On the phone, open **Alerts → Glasses pop-ups** to choose what to hear about, quiet hours, and whether to show a short summary or only the thread's name.
+4. Send a test: `curl "https://…:8444/notify-test?key=$WIDGET_KEY"`. Add `&all=1` for one of each kind, or `&delay=30` to wait 30 seconds.
+
+If you proxy only `/widget`, also proxy `/notify`. The bridge remembers the phones and their choices in `~/.local/state/thread-lens-bridge/notify.json` (set `NOTIFY_STATE` to move it).
+
 ## Develop
 
 ```sh

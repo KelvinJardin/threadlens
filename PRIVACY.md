@@ -21,7 +21,9 @@ When recording finishes, transcription on your paired T3 server can start during
 
 ## Reading replies aloud
 
-This is off until you turn it on. When a reply is read, its text goes to your paired T3 server, which returns the audio. With a local voice model it stays on that machine. If you choose a cloud voice (Grok, OpenRouter or ElevenLabs), your T3 server sends the text to that provider with the key you saved in T3. The app never contacts the provider or sees the key.
+This is off until you turn it on. When a reply is read, its text goes to your paired T3 server, which returns the audio. With a local voice model it stays on that machine. If you choose a cloud voice (Grok, OpenRouter or ElevenLabs), your T3 server sends the text to that provider with the key you saved in T3. The app never contacts the provider or sees the key.Dashboard widget and glasses pop-ups
+
+Only builds you make yourself with your own widget bridge have these. The Even Realities app then asks your bridge for the widget and for pop-ups about once a minute, and sends the widget key, your pop-up choices, daily budget and time zone, and an ID that Even assigns to your phone. Your bridge stores that ID with your choices so it knows where a pop-up may go. A pop-up carries the thread's name, and a short summary of its question or reply if you ask for one.
 
 ## Stored on your phone
 
