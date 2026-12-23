@@ -91,6 +91,12 @@ export function VoiceTab({ fleet, state }: { fleet: Fleet; state: FleetState }) 
           checked={s.transcribeOnServer}
           onChange={transcribeOnServer => void fleet.updateSettings({ transcribeOnServer })}
         />
+        <ToggleRow
+          label="Review before sending"
+          hint="Letting go stops the recording. Tap to send it, swipe to discard it, or hold to add more."
+          checked={s.reviewBeforeSend}
+          onChange={reviewBeforeSend => void fleet.updateSettings({ reviewBeforeSend })}
+        />
         <Row label="Time to cancel" hint="Swipe to send sooner. Tap, then hold, to cancel.">
           <Select title="Time to cancel"
             value={String(s.sendDelay)}

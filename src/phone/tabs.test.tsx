@@ -53,7 +53,8 @@ describe('Voice', () => {
     await openTab('Voice')
     fireEvent.click(screen.getByRole('switch', { name: 'Transcribe on my T3 machine' }))
     await choose('Time to cancel', 'Send right away')
-    await saved(() => expect(fleet.state.settings).toMatchObject({ transcribeOnServer: false, sendDelay: 0 }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Review before sending' }))
+    await saved(() => expect(fleet.state.settings).toMatchObject({ transcribeOnServer: false, sendDelay: 0, reviewBeforeSend: true }))
   })
 
   it('saves edited quick replies without the blank ones, and restores the defaults', async () => {

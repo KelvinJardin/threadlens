@@ -19,6 +19,8 @@ export interface NewThreadSettings {
   transcribeOnServer: boolean
   /** Seconds to wait before a voice message goes out, during which it can be cancelled. 0 sends at once. */
   sendDelay: number
+  /** Releasing (or, hands-free, a tap) stops the recording and waits for a tap to send. */
+  reviewBeforeSend: boolean
   /** How much the glasses fit on screen. The font itself has a fixed size. */
   density: Density
   /** What one swipe moves in a thread or a page: a couple of lines, or a whole screen. */
@@ -202,6 +204,7 @@ export const DEFAULT_SETTINGS: NewThreadSettings = {
   voiceNote: DEFAULT_VOICE_NOTE,
   transcribeOnServer: true,
   sendDelay: DEFAULT_SEND_DELAY,
+  reviewBeforeSend: false,
   density: 'comfortable',
   scrollBy: 'line',
   clock: '12h',
@@ -234,6 +237,7 @@ export function normalizeSettings(raw: unknown): NewThreadSettings {
     voiceNote: text(o.voiceNote, DEFAULT_VOICE_NOTE).trim(),
     transcribeOnServer: typeof o.transcribeOnServer === 'boolean' ? o.transcribeOnServer : true,
     sendDelay: normalizeSendDelay(o.sendDelay),
+    reviewBeforeSend: o.reviewBeforeSend === true,
     density: o.density === 'compact' ? 'compact' : 'comfortable',
     scrollBy: o.scrollBy === 'page' ? 'page' : 'line',
     clock: CLOCKS.some(c => c.value === o.clock) ? (o.clock as ClockFormat) : DEFAULT_SETTINGS.clock,

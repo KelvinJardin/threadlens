@@ -2,6 +2,7 @@ import * as sdk from '@evenrealities/even_hub_sdk'
 import type { EvenHubEvent } from '@evenrealities/even_hub_sdk'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { speech } from '../../test/t3Server'
+import { MAX_RECORD_MS } from '../config'
 import { Fleet } from '../fleet'
 import type { Net } from '../net'
 import type { NewThreadSettings } from '../settings'
@@ -675,6 +676,84 @@ describe('talking', () => {
     await g.choose('Done')
     await g.tap()
     expect(respond).toHaveBeenCalledWith('d7', 'r-d7', { answers: { lib: 'Something lighter', charts: ['Line'] } })
+  })
+})
+
+describe('review before sending', () => {
+  /** A thread open with reviewing on, and what was sent. */
+  async function reviewing() {
+    const g = await glasses({ settings: { reviewBeforeSend: true, sendDelay: 0 } })
+    vi.spyOn(g.demo(), 'transcribe').mockResolvedValue('Ship it on Friday')
+    const sent = vi.spyOn(g.demo(), 'sendText')
+    await g.open('Release notes')
+    return { g, sent }
+  }
+
+  it('waits for a tap after you let go', async () => {
+    const { g, sent } = await reviewing()
+    await g.press()
+    expect(g.text('status')).toContain('release to review')
+    await g.speak()
+    await g.release()
+    await g.wait(10_000)
+    expect(g.text('status')).toMatch(/review.*tap: send/)
+    expect(sent).not.toHaveBeenCalled()
+    await g.tap()
+    expect(sent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'd3' }), expect.stringContaining('Ship it on Friday'))
+  })
+
+  it('discards on a swipe, and goes on recording on a hold', async () => {
+    const { g, sent } = await reviewing()
+    await g.press()
+    await g.speak()
+    await g.release()
+    await g.press()
+    expect(g.text('status')).toContain('REC')
+    await g.speak()
+    await g.release()
+    await g.down()
+    expect(g.text('status')).toContain('discarded')
+    expect(sent).not.toHaveBeenCalled()
+  })
+
+  it('needs two taps hands-free, so a stray one sends nothing', async () => {
+    const { g, sent } = await reviewing()
+    await g.pick('Record hands-free')
+    await g.speak()
+    expect(g.text('status')).toContain('tap: stop and review')
+    await g.tap()
+    expect(sent).not.toHaveBeenCalled()
+    await g.tap()
+    expect(sent).toHaveBeenCalledOnce()
+  })
+
+  it('waits for a tap at the longest message too', async () => {
+    const { g, sent } = await reviewing()
+    await g.pick('Record hands-free')
+    await g.speak()
+    await g.wait(MAX_RECORD_MS)
+    expect(g.text('status')).toMatch(/review.*tap: send/)
+    expect(sent).not.toHaveBeenCalled()
+    await g.tap()
+    expect(sent).toHaveBeenCalledOnce()
+  })
+
+  it('has nothing to review when nothing was recorded', async () => {
+    const { g } = await reviewing()
+    await g.pick('Record hands-free')
+    await g.tap()
+    expect(g.text('status')).not.toContain('review')
+    expect(g.menu()).toContain('Record hands-free')
+  })
+
+  it('does not blame the mic when you let go before it opened', async () => {
+    const { g } = await reviewing()
+    g.bridge.audioControl.mockImplementationOnce(() => new Promise(resolve => setTimeout(() => resolve(true), 1000)))
+    await g.press()
+    await g.release()
+    await g.wait(1000)
+    expect(g.text('status')).not.toMatch(/Mic unavailable|review|REC/)
+    expect(g.menu()).toContain('Record hands-free')
   })
 })
 
