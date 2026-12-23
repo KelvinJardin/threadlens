@@ -55,7 +55,8 @@ describe('Voice', () => {
     await openTab('Voice')
     fireEvent.click(screen.getByRole('switch', { name: 'Transcribe on my T3 machine' }))
     await choose('Time to cancel', 'Send right away')
-    await saved(() => expect(fleet.state.settings).toMatchObject({ transcribeOnServer: false, sendDelay: 0 }))
+    await choose('Longest message', '5 minutes')
+    await saved(() => expect(fleet.state.settings).toMatchObject({ transcribeOnServer: false, sendDelay: 0, maxRecordSeconds: 300 }))
   })
 
   it('saves edited quick replies without the blank ones, and restores the defaults', async () => {
