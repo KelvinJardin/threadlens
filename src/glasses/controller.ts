@@ -325,7 +325,7 @@ export class GlassesController {
     private readonly fleet: Fleet,
     private readonly store: { get(k: string): Promise<string | null>; set(k: string, v: string): Promise<void> },
   ) {
-    this.recorder = new Recorder(bridge, () => void this.stopAndSend(), () => this.fleet.state.settings.maxRecordSeconds * 1000)
+    this.recorder = new Recorder(bridge, () => void this.finishRecording(), () => this.fleet.state.settings.maxRecordSeconds * 1000)
   }
 
   async start() {
@@ -1211,10 +1211,12 @@ export class GlassesController {
   /** The status row: recording beats notices beats live activity beats the scroll hint. */
   private statusRow(busy: boolean): { text: string; brightness: number } {
     if (this.recorder.paused) {
-      return { text: `□ paused ${clock(this.recorder.elapsedMs)}   hold: continue · tap: send · swipe: discard`, brightness: BRIGHT }
+      const how = this.reviews ? 'tap: send · swipe: discard · hold: continue' : 'hold: continue · tap: send · swipe: discard'
+      return { text: `□ ${this.reviews ? 'review' : 'paused'} ${clock(this.recorder.elapsedMs)}   ${how}`, brightness: BRIGHT }
     }
     if (this.recorder.recording) {
-      return { text: `● REC ${clock(this.recorder.elapsedMs)}   ${this.levels.join('')}   ${this.latched ? 'tap: send · double tap: pause' : 'release to send'}`, brightness: BRIGHT }
+      const next = this.reviews ? (this.latched ? 'tap: stop and review' : 'release to review') : this.latched ? 'tap: send · double tap: pause' : 'release to send'
+      return { text: `● REC ${clock(this.recorder.elapsedMs)}   ${this.levels.join('')}   ${next}`, brightness: BRIGHT }
     }
     if (this.recorder.busy) return { text: '● opening mic…', brightness: BRIGHT }
     if (this.hold?.waiting) return { text: '● waiting · swipe: send · hold: cancel', brightness: BRIGHT }
@@ -1962,7 +1964,7 @@ export class GlassesController {
     const ok = await this.recorder.start(this.sdk.AudioInputSource.Glasses as AudioSource)
     await pending
     if (!ok) return this.showNotice('Mic unavailable. Check the Even app permissions.')
-    if (this.recorder.releasedWhileOpening) return this.stopAndSend()
+    if (this.recorder.releasedWhileOpening) return this.finishRecording()
     await this.refresh()
   }
 
@@ -2219,6 +2221,17 @@ export class GlassesController {
     if (await this.recorder.pause()) await this.refresh()
   }
 
+  private get reviews() { return this.fleet.state.settings.reviewBeforeSend }
+
+  /** Released, or tapped hands-free: sends, or with "Review before sending" on, waits for a tap to send. */
+  private async finishRecording() {
+    if (!this.reviews) return this.stopAndSend()
+    // Let go while the mic was still opening: startRecording comes back here once it has.
+    if (!this.recorder.recording && !this.recorder.paused) return void await this.recorder.release()
+    if (this.recorder.empty) return this.cancelRecording(AUDIO_PROBLEM_TEXT.short)
+    await this.pauseRecording()
+  }
+
   private async cancelRecording(reason?: string) {
     this.latched = false
     await this.recorder.cancel()
@@ -2372,7 +2385,7 @@ export class GlassesController {
     }
     if (sys === T.LONG_PRESS_RELEASE_EVENT) {
       if (this.latched) return
-      if (this.recorder.recording || (this.recorder.busy && !this.recorder.paused)) void this.stopAndSend()
+      if (this.recorder.recording || (this.recorder.busy && !this.recorder.paused)) void this.finishRecording()
       return
     }
 
@@ -2382,9 +2395,9 @@ export class GlassesController {
       return
     }
 
-    // A hands-free recording: tap sends. Swipes are ignored so a stray one cannot lose it.
+    // A hands-free recording: tap sends, or stops it for review. Swipes are ignored so a stray one cannot lose it.
     if (this.latched && this.recorder.busy) {
-      if (any(T.CLICK_EVENT)) void this.stopAndSend()
+      if (any(T.CLICK_EVENT)) void this.finishRecording()
       return
     }
 

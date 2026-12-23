@@ -40,6 +40,8 @@ export class Recorder {
   get elapsedMs() {
     return this.bankedMs + (this.state === 'recording' ? Date.now() - this.segmentStart : 0)
   }
+  /** Nothing captured yet. */
+  get empty() { return this.bytes === 0 }
   get releasedWhileOpening() { return this.releaseRequested }
 
   /** Starts a new recording, or resumes a paused one. */

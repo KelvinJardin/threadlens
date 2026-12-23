@@ -764,6 +764,102 @@ describe('spoken commands', () => {
   })
 })
 
+describe('review before sending', () => {
+  /** A thread open with reviewing on, and what was sent. */
+  async function reviewing() {
+    const g = await glasses({ settings: { reviewBeforeSend: true, sendDelay: 0 } })
+    vi.spyOn(g.demo(), 'transcribe').mockResolvedValue('Ship it on Friday')
+    const sent = vi.spyOn(g.demo(), 'sendText')
+    await g.open('Release notes')
+    return { g, sent }
+  }
+
+  it('waits for a tap after you let go', async () => {
+    const { g, sent } = await reviewing()
+    await g.press()
+    expect(g.text('status')).toContain('release to review')
+    await g.speak()
+    await g.release()
+    await g.wait(10_000)
+    expect(g.text('status')).toMatch(/review.*tap: send/)
+    expect(sent).not.toHaveBeenCalled()
+    await g.tap()
+    expect(sent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'd3' }), expect.stringContaining('Ship it on Friday'))
+  })
+
+  it('discards on a swipe, and goes on recording on a hold', async () => {
+    const { g, sent } = await reviewing()
+    await g.press()
+    await g.speak()
+    await g.release()
+    await g.press()
+    expect(g.text('status')).toContain('REC')
+    await g.speak()
+    await g.release()
+    await g.down()
+    expect(g.text('status')).toContain('discarded')
+    expect(sent).not.toHaveBeenCalled()
+  })
+
+  it('needs two taps hands-free, so a stray one sends nothing', async () => {
+    const { g, sent } = await reviewing()
+    await g.pick('Record hands-free')
+    await g.speak()
+    expect(g.text('status')).toContain('tap: stop and review')
+    await g.tap()
+    expect(sent).not.toHaveBeenCalled()
+    await g.tap()
+    expect(sent).toHaveBeenCalledOnce()
+  })
+
+  it('waits for a tap at the longest message too', async () => {
+    const { g, sent } = await reviewing()
+    await g.pick('Record hands-free')
+    await g.speak()
+    await g.wait(DEFAULT_SETTINGS.maxRecordSeconds * 1000)
+    expect(g.text('status')).toMatch(/review.*tap: send/)
+    expect(sent).not.toHaveBeenCalled()
+    await g.tap()
+    expect(sent).toHaveBeenCalledOnce()
+  })
+
+  it('goes with a spoken approval: a tap, then the time to cancel', async () => {
+    const g = await glasses({ settings: { reviewBeforeSend: true } })
+    vi.spyOn(g.demo(), 'transcribe').mockResolvedValue('Approve')
+    const respond = vi.spyOn(g.demo(), 'respond')
+    await g.open('Migrate billing')
+    await g.tap()
+    await g.press()
+    await g.speak()
+    await g.release()
+    await g.wait(10_000)
+    expect(g.text('status')).toContain('review')
+    await g.tap()
+    expect(g.text('status')).toContain('“Allow”')
+    expect(respond).not.toHaveBeenCalled()
+    await g.wait(3000)
+    expect(respond).toHaveBeenCalledExactlyOnceWith('d2', 'r-d2', { decision: 'accept' })
+  })
+
+  it('has nothing to review when nothing was recorded', async () => {
+    const { g } = await reviewing()
+    await g.pick('Record hands-free')
+    await g.tap()
+    expect(g.text('status')).not.toContain('review')
+    expect(g.menu()).toContain('Record hands-free')
+  })
+
+  it('does not blame the mic when you let go before it opened', async () => {
+    const { g } = await reviewing()
+    g.bridge.audioControl.mockImplementationOnce(() => new Promise(resolve => setTimeout(() => resolve(true), 1000)))
+    await g.press()
+    await g.release()
+    await g.wait(1000)
+    expect(g.text('status')).not.toMatch(/Mic unavailable|review|REC/)
+    expect(g.menu()).toContain('Record hands-free')
+  })
+})
+
 describe('the suggested reply', () => {
   /** Changes what T3 suggests for the open thread. */
   const suggest = async (g: Awaited<ReturnType<typeof glasses>>, text: string) => {
