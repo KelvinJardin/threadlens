@@ -368,3 +368,91 @@ describe('suggested next message', () => {
     expect(server.calls.some(c => c.tag === NEXT)).toBe(false)
   })
 })
+
+describe('reading aloud', () => {
+  const PATH = '/api/voice/synthesis'
+  const on = { ...DEFAULT_SETTINGS.readAloud, enabled: true }
+  const catalog = { defaultModel: 'small', apiKeyProvider: null, speedAppliedByProvider: false, models: [{ id: 'small', name: 'Small', voices: ['amy'] }] }
+
+  /** A server with a voice; the voice requests it got, in order. */
+  function speaking(answers: Record<string, () => Response> = {}) {
+    const { server, machine, onAuthLost } = setup()
+    const requests: Array<{ path: string; body?: unknown }> = []
+    const other = server.fetch.getMockImplementation()!
+    server.fetch.mockImplementation(async (input, init) => {
+      const { pathname } = new URL(input)
+      if (!pathname.startsWith(PATH)) return other(input, init)
+      const path = pathname.slice(PATH.length)
+      requests.push({ path, ...(init?.body ? { body: JSON.parse(init.body as string) } : {}) })
+      if (answers[path]) return answers[path]()
+      if (path === '/local/models') return Response.json(catalog)
+      if (path === '/local/stream') return Response.json({ token: 'a b' })
+      if (path === '/timings') return Response.json({ words: [], done: true })
+      return Response.json({}, { status: 404 })
+    })
+    return { machine, onAuthLost, requests }
+  }
+
+  it('starts speech with the default voice, plays it at the chosen speed and reads its timings', async () => {
+    const { machine, requests } = speaking()
+    const audio = await machine.speech('Hello', { ...on, speed: 1.5 })
+    expect(audio.url).toMatch(/\/api\/voice\/synthesis\/audio\?token=a%20b$/)
+    expect(audio.rate).toBe(1.5)
+    expect(await audio.timings!(3)).toEqual({ words: [], done: true })
+    expect(requests).toEqual([
+      { path: '/local/models' },
+      { path: '/local/stream', body: { text: 'Hello', model: 'small', voice: 'amy', speed: 1.5, language: 'auto' } },
+      { path: '/timings', body: { token: 'a b', after: 3 } },
+    ])
+  })
+
+  it('asks for the voices once a minute, or again when told to', async () => {
+    const { machine, requests } = speaking()
+    await machine.speechCatalog('local')
+    await machine.speechCatalog('local')
+    expect(requests).toHaveLength(1)
+    await machine.speechCatalog('local', true)
+    await settle(60_000)
+    await machine.speechCatalog('local')
+    expect(requests).toHaveLength(3)
+  })
+
+  it('sends nothing while it is off', async () => {
+    const { machine, requests } = speaking()
+    await expect(machine.speech('Hello', DEFAULT_SETTINGS.readAloud)).rejects.toThrow('Read aloud is off')
+    expect(requests).toEqual([])
+  })
+
+  it('says so when the server is too old, and does not remember that', async () => {
+    let old = true
+    const { machine } = speaking({ '/local/models': () => (old ? Response.json({}, { status: 404 }) : Response.json(catalog)) })
+    await expect(machine.speech('Hello', on)).rejects.toThrow('Update it to 0.1.15')
+    old = false
+    await expect(machine.speech('Hello', on)).resolves.toMatchObject({ rate: 1 })
+  })
+
+  it('keeps a reply played to its end, and asks the server for nothing the next time', async () => {
+    const { machine, requests } = speaking()
+    class Xhr {
+      status = 200; response = new Blob(['mp3']); onload = () => {}
+      open() {}
+      send() { this.onload() }
+    }
+    vi.stubGlobal('XMLHttpRequest', Xhr)
+    const audio = await machine.speech('Kept', on)
+    audio.onEnded!([], 1)
+    await settle()
+    const asked = requests.length
+    expect((await machine.speech('Kept', on)).url).toMatch(/^blob:/)
+    expect(requests).toHaveLength(asked)
+    vi.unstubAllGlobals()
+  })
+
+  it('reads the newest reply of a thread that is not open', async () => {
+    const { server, machine } = setup()
+    server.bodies.a = body([say('1', 'Old'), say('2', 'Go on', 'user'), say('3', 'Done')])
+    expect((await machine.latestReply('a'))?.text).toBe('Done')
+    server.bodies.a = body([say('1', 'Old'), say('2', 'Go on', 'user')])
+    expect(await machine.latestReply('a')).toBeUndefined()
+  })
+})
