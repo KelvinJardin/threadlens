@@ -168,6 +168,41 @@ describe('getting around', () => {
     expect(g.text('selected')).toContain('New thread')
   })
 
+  it('opens a T3 group from its row, goes into a thread and back, and closes it on a double tap', async () => {
+    const g = await glasses()
+    const demo = g.demo() as unknown as { threads: Map<string, { shell: object }>; publish(): void }
+    for (const id of ['o1', 'o2']) demo.threads.get(id)!.shell = { ...demo.threads.get(id)!.shell, group: { id: 'g', name: 'Platform work', icon: { kind: 'emoji', emoji: '🔧' } } }
+    demo.publish()
+    await g.wait(1000)
+    await g.choose('Platform work')
+    expect(g.text('selected')).toContain('2 threads')
+    expect(g.screen()).not.toContain('Bump Node')
+    expect(g.menu()).not.toContain('Settle')
+    await g.tap()
+    expect(g.text('selected')).toContain('Platform work')
+    expect(g.text('body')).toContain('Bump Node')
+    await g.choose('Bump Node')
+    await g.tap()
+    expect(g.text('head')).toContain('Bump Node')
+    await g.doubleTap()
+    expect(g.text('selected')).toContain('Bump Node')
+    await g.doubleTap()
+    expect(g.text('selected')).toContain('Platform work')
+    expect(g.text('body')).not.toContain('Bump Node')
+    expect(g.bridge.shutDownPageContainer).not.toHaveBeenCalled()
+    // A tap closes it too, and a thread opened from the phone comes back to its group's row.
+    await g.tap()
+    await g.tap()
+    expect(g.text('body')).not.toContain('Bump Node')
+    await g.fleet.openOnGlasses('demo', 'o2')
+    await g.wait(400)
+    await g.doubleTap()
+    expect(g.text('selected')).toContain('Platform work')
+    await g.fleet.updateSettings({ threadGroups: false })
+    await g.wait(400)
+    expect(g.screen()).not.toContain('Platform work')
+  })
+
   it('jumps to the top of the list', async () => {
     const g = await glasses()
     await g.choose('Onboarding')

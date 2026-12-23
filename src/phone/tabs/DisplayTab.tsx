@@ -46,6 +46,7 @@ export function DisplayTab({ fleet, state }: { fleet: Fleet; state: FleetState }
         </Row>
       </Section>
       <Section label="Thread list" note="Threads that need you and pinned threads stay on top. Applies on the glasses and here.">
+        <ToggleRow label="Show T3 groups" hint="Threads you grouped in T3 share one row on the glasses. Tap it to open the group." checked={s.threadGroups} onChange={threadGroups => void fleet.updateSettings({ threadGroups })} />
         <ToggleRow label="Group by project" hint="A heading for each project." checked={s.groupByProject} onChange={groupByProject => void fleet.updateSettings({ groupByProject })} />
       </Section>
       <Section label="Usage page" note="Limits for a single model, such as “Weekly · Fable”. Off also leaves them out of the dashboard and warnings.">

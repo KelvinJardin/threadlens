@@ -137,7 +137,8 @@ describe('Display', () => {
     await choose('Clock', /24/)
     fireEvent.click(screen.getByRole('switch', { name: 'Show per-model limits' }))
     fireEvent.click(screen.getByRole('switch', { name: 'Group by project' }))
-    await saved(() => expect(fleet.state.settings).toMatchObject({ density: 'compact', scrollBy: 'page', clock: '24h', perModelLimits: false, groupByProject: true }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Show T3 groups' }))
+    await saved(() => expect(fleet.state.settings).toMatchObject({ density: 'compact', scrollBy: 'page', clock: '24h', perModelLimits: false, groupByProject: true, threadGroups: false }))
   })
 
   it('shows the widget key only in builds that contain the widget', async () => {

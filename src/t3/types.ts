@@ -22,6 +22,13 @@ export interface ThreadShell {
   settledOverride?: 'settled' | 'active' | null
   snoozedUntil?: string | null
   lineage: { relationshipToParent?: string | null }
+  /** The T3 group the thread is in. The same id is the same group in every project and on every machine. */
+  group?: ThreadGroup | null
+}
+
+export interface ThreadGroup {
+  id: string
+  name: string
 }
 
 export interface ProjectShell {
@@ -61,4 +68,6 @@ export interface PinnedThread {
   updatedAt: string
   /** Set while a run is active; drives the live elapsed timer. */
   runStartedAt: string | null
+  /** Its group in T3, if it is in one. */
+  group?: ThreadGroup
 }

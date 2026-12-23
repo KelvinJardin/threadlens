@@ -349,15 +349,42 @@ describe('ordering and the other-chats section', () => {
     const keys = (loaded: number) => buildRows(list, () => false, NOW, undefined, loaded, new Map([[2, 'Other threads']])).map(r => r.key.split(':').pop())
     expect(keys(10)).toEqual(['new', 'a', 'b', SEP_KEY, 'c', 'd'])
     expect(keys(2)).toEqual(['new', 'a', 'b']) // not reached yet
-    expect(orderThreads([], list, () => false, false).headings.size).toBe(0) // nothing pinned: no divider
-    expect(orderThreads(list.slice(0, 2), list.slice(2), () => false, false).headings).toEqual(new Map([[2, 'Other threads']]))
+    expect(orderThreads([], list, () => false, { projects: false, openGroups: null }).headings.size).toBe(0) // nothing pinned: no divider
+    expect(orderThreads(list.slice(0, 2), list.slice(2), () => false, { projects: false, openGroups: null }).headings).toEqual(new Map([[2, 'Other threads']]))
   })
   it('groups the rest by project when asked: what needs you, then pinned, then each project', () => {
     const others = [named('w1', { project: 'web' }), named('n', { project: '' }), named('a1', { project: 'api' }), named('w2', { project: 'web' }), named('ask', { project: 'api', needsInput: true })]
     const pinned = [named('p'), named('pask', { needsInput: true })]
-    const { threads, headings } = orderThreads(pinned, others, t => t.id === 'w2', true)
+    const { threads, headings } = orderThreads(pinned, others, t => t.id === 'w2', { projects: true, openGroups: null })
     expect(threads.map(t => t.id)).toEqual(['pask', 'ask', 'p', 'w2', 'w1', 'a1', 'n'])
     expect([...headings]).toEqual([[3, 'web'], [5, 'api'], [6, 'No project']])
+  })
+  it('puts a T3 group in one row where its first thread was, ranked by its most urgent thread', () => {
+    const group = { id: 'g', name: 'Faster builds' }
+    const others = [named('x'), named('g1', { group }), named('y'), named('g2', { group, needsInput: true }), named('g3', { group, status: 'running' }), named('alone', { group: { id: 'h', name: 'One left' } })]
+    const closed = orderThreads([], others, () => false, { projects: false, openGroups: new Set() })
+    const rows = buildRows(closed.entries, () => false, NOW)
+    expect(rows.map(r => r.title)).toEqual(['New thread', 'Faster builds', 'x', 'y', 'alone'])
+    expect(rows[1]).toMatchObject({ mark: 'ask', side: '3 threads', detail: '1 needs you · 1 running' })
+    expect(closed.threads).toHaveLength(6)
+    const open = buildRows(orderThreads([], others, () => false, { projects: false, openGroups: new Set(['g']) }).entries, () => false, NOW)
+    expect(open.map(r => r.title)).toEqual(['New thread', 'Faster builds', 'g2', 'g1', 'g3', 'x', 'y', 'alone'])
+    const lines = listLayers(open, 0, 0, 556).dim.split('\n')
+    expect(lines[2]).toMatch(/^ {4}★ g2/)
+    expect(lines[5]).toMatch(/^○ x/)
+  })
+  it('keeps pinned threads out of their group, so they stay on top', () => {
+    const group = { id: 'g', name: 'Faster builds' }
+    const { entries, headings } = orderThreads([named('p', { group })], [named('a', { group }), named('b', { group })], () => false, { projects: false, openGroups: new Set() })
+    expect(buildRows(entries, () => false, NOW, undefined, 10, headings).map(r => r.title)).toEqual(['New thread', 'p', '── Other threads ──', 'Faster builds'])
+  })
+  it('lists quiet groups before the projects, as they can span several', () => {
+    const quiet = { id: 'q', name: 'Quiet' }
+    const asking = { id: 'k', name: 'Asking' }
+    const others = [named('w', { project: 'web' }), named('q1', { group: quiet, project: 'web' }), named('q2', { group: quiet, project: 'api' }), named('k1', { group: asking }), named('k2', { group: asking, needsInput: true })]
+    const { entries, headings, projectsFrom } = orderThreads([named('p')], others, () => false, { projects: true, openGroups: new Set() })
+    expect(buildRows(entries, () => false, NOW, undefined, 10, headings).map(r => r.title)).toEqual(['New thread', 'Asking', 'p', '── Groups ──', 'Quiet', '── web ──', 'w'])
+    expect(projectsFrom).toBe(3)
   })
   it('keeps a long project name on one line, both ends of the heading showing', () => {
     const rows = buildRows([named('a')], () => false, NOW, undefined, 10, new Map([[0, 'long name '.repeat(20)]]))

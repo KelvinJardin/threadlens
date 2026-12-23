@@ -3,7 +3,7 @@ import { isDenyDecision } from './decisions'
 import { charWidth, fitWidth, LINE_PX, SAFETY_PX, textWidth, wrapWidth } from './font'
 import { FIT_NOTE_START, type ListField } from '../settings'
 import type { Glance } from '../t3/machine'
-import { byProject, isAsking, isBusy, NO_PROJECT } from '../t3/pinned'
+import { byGroup, byProject, isAsking, isBusy, NO_PROJECT, type GroupOfThreads } from '../t3/pinned'
 import type { PinnedThread, ThreadMessage, ThreadStatus } from '../t3/types'
 
 /**
@@ -88,6 +88,8 @@ export interface ListRow {
   side: string
   /** Shown after the title, dimmer in meaning if not in colour; dropped first when space is short. */
   detail: string
+  /** Set in from the left: a thread under its open group. */
+  indent?: boolean
 }
 
 export function threadRow(t: PinnedThread, unread: boolean, now: number, detail = ''): ListRow {
@@ -111,36 +113,98 @@ export function listDetail(fields: readonly ListField[], t: PinnedThread, glance
 export const SEP_KEY = 'sep'
 const headingRow = (title: string): ListRow => ({ key: SEP_KEY, mark: 'sep', title: `── ${fitWidth(title, 320)} ──`, side: '', detail: '' })
 
-/** Threads waiting on you first, then ones with a new reply, then the rest. Each group keeps its order. */
-export function attentionFirst(threads: PinnedThread[], unread: (t: PinnedThread) => boolean): PinnedThread[] {
-  const rank = (t: PinnedThread) => {
-    const mark = markFor(t.status, t.needsInput, unread(t))
-    return mark === 'ask' ? 0 : mark === 'new' ? 1 : 2
-  }
-  return threads.map((t, i) => ({ t, i, r: rank(t) })).sort((a, b) => a.r - b.r || a.i - b.i).map(x => x.t)
+/** 0 waits on you, 1 has a new reply, 2 is the rest. */
+function attention(t: PinnedThread, unread: (t: PinnedThread) => boolean): number {
+  const mark = markFor(t.status, t.needsInput, unread(t))
+  return mark === 'ask' ? 0 : mark === 'new' ? 1 : 2
 }
 
-/** The list's threads in order, and the headings: each goes before the thread at that index. */
-export interface ThreadOrder { threads: PinnedThread[]; headings: Map<number, string> }
+const sortBy = <T,>(list: T[], rank: (item: T) => number): T[] =>
+  list.map((item, i) => ({ item, i, r: rank(item) })).sort((a, b) => a.r - b.r || a.i - b.i).map(x => x.item)
+
+/** Threads waiting on you first, then ones with a new reply, then the rest. Each group keeps its order. */
+export const attentionFirst = (threads: PinnedThread[], unread: (t: PinnedThread) => boolean): PinnedThread[] => sortBy(threads, t => attention(t, unread))
+
+/** A T3 group's row. Open, its threads follow it, each as a `member`. */
+export interface GroupEntry { group: GroupOfThreads; open: boolean }
+/** A thread under its open group. */
+export interface MemberEntry { member: PinnedThread }
+export type ListEntry = PinnedThread | GroupEntry | MemberEntry
 
 /**
- * Pinned threads, then the rest, each with what needs you and what is new on top. Grouped by project,
- * everything that needs you comes first, then the pinned threads, then each project under its name.
+ * The list in order. `threads` has every thread, also those in a closed group; `entries` has what gets a
+ * row. Each heading goes before the entry at that index, and from `projectsFrom` on they are projects.
  */
-export function orderThreads(pinned: PinnedThread[], others: PinnedThread[], unread: (t: PinnedThread) => boolean, grouped: boolean): ThreadOrder {
-  if (!grouped) {
-    return {
-      threads: [...attentionFirst(pinned, unread), ...attentionFirst(others, unread)],
-      headings: new Map(pinned.length && others.length ? [[pinned.length, 'Other threads']] : []),
+export interface ThreadOrder { threads: PinnedThread[]; entries: ListEntry[]; headings: Map<number, string>; projectsFrom: number }
+
+/** How to group the threads that are not pinned: by project, and by T3 group with these ones open (null: not at all). */
+export interface Grouping { projects: boolean; openGroups: ReadonlySet<string> | null }
+
+/**
+ * Pinned threads, then the rest, each with what needs you and what is new on top. A T3 group moves as one
+ * and ranks as its most urgent thread. Grouped by project, everything that needs you comes first, then the
+ * pinned threads, then the groups (they can span projects), then each project under its name.
+ */
+export function orderThreads(pinned: PinnedThread[], others: PinnedThread[], unread: (t: PinnedThread) => boolean, { projects, openGroups }: Grouping): ThreadOrder {
+  const { groups, rest } = openGroups ? byGroup(others) : { groups: [], rest: others }
+  type Unit = PinnedThread | GroupOfThreads
+  const threadsOf = (u: Unit) => ('threads' in u ? u.threads : [u])
+  const groupAt = new Map(groups.map(g => [g.threads[0], g]))
+  const single = new Set(rest)
+  // A group takes the place of its first thread.
+  const units = others.flatMap((t): Unit[] => (single.has(t) ? [t] : groupAt.has(t) ? [groupAt.get(t)!] : []))
+
+  const order: ThreadOrder = { threads: [], entries: [], headings: new Map(), projectsFrom: Infinity }
+  const add = (list: Unit[]) => {
+    for (const u of list) {
+      if (!('threads' in u)) { order.threads.push(u); order.entries.push(u); continue }
+      const members = attentionFirst(u.threads, unread)
+      const open = openGroups!.has(u.id)
+      order.threads.push(...members)
+      order.entries.push({ group: { ...u, threads: members }, open }, ...(open ? members.map(member => ({ member })) : []))
     }
   }
-  const threads = [...pinned.filter(isAsking), ...others.filter(isAsking), ...attentionFirst(pinned.filter(t => !isAsking(t)), unread)]
-  const headings = new Map<number, string>()
-  for (const group of byProject(others.filter(t => !isAsking(t)))) {
-    headings.set(threads.length, group.project || NO_PROJECT)
-    threads.push(...attentionFirst(group.threads, unread))
+  const heading = (title: string) => order.headings.set(order.entries.length, title)
+  const urgentFirst = (list: Unit[]) => sortBy(list, u => Math.min(...threadsOf(u).map(t => attention(t, unread))))
+
+  if (!projects) {
+    add(urgentFirst(pinned))
+    if (pinned.length && others.length) heading('Other threads')
+    add(urgentFirst(units))
+    return order
   }
-  return { threads, headings }
+  const asks = (u: Unit) => threadsOf(u).some(isAsking)
+  add([...pinned.filter(isAsking), ...units.filter(asks)])
+  add(urgentFirst(pinned.filter(t => !isAsking(t))))
+  const quiet = units.filter(u => !asks(u))
+  const quietGroups = quiet.filter(u => 'threads' in u)
+  if (quietGroups.length) heading('Groups')
+  add(urgentFirst(quietGroups))
+  order.projectsFrom = order.entries.length
+  for (const { project, threads } of byProject(quiet.filter((u): u is PinnedThread => !('threads' in u)))) {
+    heading(project || NO_PROJECT)
+    add(urgentFirst(threads))
+  }
+  return order
+}
+
+export const groupKey = (id: string) => `group ${id}`
+/** The most telling mark of a group's threads stands for all of them. */
+const GROUP_MARKS: Mark[] = ['ask', 'fail', 'new', 'run', 'stop', 'done', 'idle']
+
+export function groupRow({ group, open }: GroupEntry, unread: (t: PinnedThread) => boolean): ListRow {
+  const marks = group.threads.map(t => markFor(t.status, t.needsInput, unread(t)))
+  const count = (mark: Mark) => marks.filter(m => m === mark).length
+  const ask = count('ask')
+  const run = count('run')
+  return {
+    key: groupKey(group.id),
+    mark: GROUP_MARKS.find(m => marks.includes(m))!,
+    title: group.name,
+    side: `${group.threads.length} threads`,
+    // Open, its threads say this themselves.
+    detail: open ? '' : [ask ? `${ask} ${ask === 1 ? 'needs' : 'need'} you` : '', run ? `${run} running` : ''].filter(Boolean).join(' · '),
+  }
 }
 
 export const NEW_ROW: ListRow = { key: 'new', mark: 'add', title: 'New thread', side: '', detail: '' }
@@ -148,19 +212,21 @@ export const NEW_ROW: ListRow = { key: 'new', mark: 'add', title: 'New thread', 
 /** The glasses list loads this many threads at a time, and the next batch as you reach the end. */
 export const PAGE_SIZE = 10
 
-/** `+ New thread` plus the first `loaded` threads. */
+/** `+ New thread` plus the first `loaded` entries. */
 export function buildRows(
-  threads: PinnedThread[],
+  entries: ListEntry[],
   unread: (t: PinnedThread) => boolean,
   now: number,
   detail: (t: PinnedThread) => string = () => '',
   loaded: number = PAGE_SIZE,
-  /** Headings by the index of the thread they go before. One shows once that thread is loaded. */
+  /** Headings by the index of the entry they go before. One shows once that entry is loaded. */
   headings: Map<number, string> = new Map(),
 ): ListRow[] {
-  return [NEW_ROW, ...threads.slice(0, loaded).flatMap((t, i) => {
+  return [NEW_ROW, ...entries.slice(0, loaded).flatMap((entry, i) => {
     const heading = headings.get(i)
-    const row = threadRow(t, unread(t), now, detail(t))
+    const row = 'group' in entry && 'open' in entry ? groupRow(entry, unread)
+      : 'member' in entry ? { ...threadRow(entry.member, unread(entry.member), now, detail(entry.member)), indent: true }
+      : threadRow(entry, unread(entry), now, detail(entry))
     return heading === undefined ? [row] : [headingRow(heading), row]
   })]
 }
@@ -196,7 +262,7 @@ export function titleWithDetail(title: string, detail: string, room: number): st
 export function listLayers(rows: ListRow[], cursor: number, start: number, widthPx: number, visibleRows = LIST_ROWS) {
   const shown = rows.slice(start, start + visibleRows)
   const lines = shown.map(row => {
-    const prefix = row.mark === 'sep' ? '' : `${row.mark === 'add' ? '+' : MARK[row.mark]} `
+    const prefix = row.mark === 'sep' ? '' : `${row.indent ? '    ' : ''}${row.mark === 'add' ? '+' : MARK[row.mark]} `
     const side = row.side ? `  ${row.side}` : ''
     const room = widthPx - textWidth(prefix) - textWidth(side) - 6
     const left = prefix + titleWithDetail(row.title, row.detail, room)

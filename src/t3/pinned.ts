@@ -59,6 +59,7 @@ export function toPinned(t: ThreadShell, projects: Map<string, string>, machine:
       needsInput: t.pendingRuntimeRequest !== null,
       updatedAt: t.updatedAt,
       runStartedAt: isBusy(effectiveStatus(t)) ? t.activityRunStartedAt ?? null : null,
+      ...(t.group ? { group: { id: t.group.id, name: t.group.name } } : {}),
   }
 }
 
@@ -77,3 +78,22 @@ export function byProject(threads: PinnedThread[]): Array<{ project: string; thr
   return [...groups].map(([project, list]) => ({ project, threads: list })).sort((a, b) => Number(!a.project) - Number(!b.project))
 }
 export const NO_PROJECT = 'No project'
+
+export interface GroupOfThreads { id: string; name: string; threads: PinnedThread[] }
+
+/**
+ * Threads by their T3 group, groups in the order their first thread comes, and the threads left over. A
+ * group with one thread to show is not worth a row of its own, so that thread is left over too.
+ */
+export function byGroup(threads: PinnedThread[]): { groups: GroupOfThreads[]; rest: PinnedThread[] } {
+  const all = new Map<string, GroupOfThreads>()
+  for (const t of threads) {
+    if (!t.group) continue
+    const group = all.get(t.group.id)
+    if (group) group.threads.push(t)
+    else all.set(t.group.id, { ...t.group, threads: [t] })
+  }
+  const groups = [...all.values()].filter(g => g.threads.length > 1)
+  const grouped = new Set(groups.flatMap(g => g.threads))
+  return { groups, rest: threads.filter(t => !grouped.has(t)) }
+}
