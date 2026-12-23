@@ -261,6 +261,14 @@ describe('Glasses pop-ups', () => {
   })
 })
 
+describe('Alerts', () => {
+  it('saves whether to open on what needs you', async () => {
+    await openTab('Alerts')
+    fireEvent.click(screen.getByRole('switch', { name: 'Open on what needs me' }))
+    await saved(() => expect(fleet.state.settings.alerts.openOnAsk).toBe(true))
+  })
+})
+
 describe('Machines', () => {
   /** The real client against a pretend T3 server, starting unpaired. */
   async function unpaired() {
