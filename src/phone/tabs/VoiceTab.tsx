@@ -50,7 +50,7 @@ function ReadAloud({ fleet, state }: { fleet: Fleet; state: FleetState }) {
   return (
     <Section
       label="Read aloud"
-      note={<>Replies are read on this phone, so you hear them in your Bluetooth headphones. On the glasses, in a thread, tap then hold for <b>Read latest reply</b> or <b>Read this screen</b>; the screen scrolls along and lights up the line being read. The voice is made by your T3 machine; download local voices, or add a cloud key, in T3 Settings → Voice.</>}
+      note={<>Replies are read on this phone, so you hear them in your Bluetooth headphones. On the glasses, in a thread, tap then hold for <b>Read latest reply</b> or <b>Read from here</b>, which starts at the top of the screen and reads on to the end; the screen scrolls along and lights up the line being read. The voice is made by your T3 machine; download local voices, or add a cloud key, in T3 Settings → Voice.</>}
     >
       <ToggleRow
         label="Read replies aloud"

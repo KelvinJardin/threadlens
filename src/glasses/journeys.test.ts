@@ -930,7 +930,7 @@ describe('a swipe the glasses report twice', () => {
 
 describe('reading aloud', () => {
   beforeEach(() => { vi.stubGlobal('Audio', FakeAudio) })
-  afterEach(() => { speaker.stop(); vi.unstubAllGlobals() })
+  afterEach(() => { speaker.stop(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
   /** The demo with reading aloud on, and what it was asked to say. */
   async function listening(readAloud: Partial<ReadAloudSettings> = {}) {
@@ -980,7 +980,7 @@ describe('reading aloud', () => {
   it('stops from the menu, and when you leave the thread by settling it', async () => {
     const { g } = await listening()
     await g.open('Release notes')
-    await g.pick('Read this screen')
+    await g.pick('Read from here')
     await g.pick('Stop reading')
     expect(speaker.busy).toBe(false)
     await g.pick('Read latest reply')
@@ -1000,6 +1000,26 @@ describe('reading aloud', () => {
     await g.up()
     expect(g.text('selected')).toBe('')
     expect(speaker.busy).toBe(true)
+  })
+
+  it('reads from the top of the screen on to the end, through later messages, skipping code', async () => {
+    const { g, spoken } = await listening()
+    const reply = (name: string) => Array.from({ length: 30 }, (_, i) => `${name} sentence ${i}.`).join('\n\n')
+    await change(g, 'd3', 'completed', { role: 'assistant', text: `${reply('First')}\n\n\`\`\`sh\npnpm deploy --now\n\`\`\`\n\nAfter the code.` })
+    await change(g, 'd3', 'completed', { role: 'user', text: 'And the second part?' })
+    await change(g, 'd3', 'completed', { role: 'assistant', text: reply('Second') })
+    await g.open('Release notes')
+    while (!g.text('body').includes('First sentence 20.')) await g.up()
+    const top = g.text('body').split('\n').find(line => line.trim())!
+    await g.pick('Read from here')
+    expect(spoken()[0].startsWith(top)).toBe(true)
+    expect(spoken()[0]).toMatch(/First sentence 29\.[\s\S]*After the code\.\s+You: And the second part\?\s+Second sentence 0\.[\s\S]*Second sentence 29\.$/)
+    expect(spoken()[0]).not.toContain('pnpm deploy')
+    expect(g.text('selected').trim()).toBe(top)
+    // The screen goes along into the next reply.
+    vi.spyOn(speaker, 'spokenOffset').mockReturnValue(spoken()[0].indexOf('Second sentence 12.'))
+    await g.wait(1000)
+    expect(g.text('selected')).toContain('Second sentence 12.')
   })
 
   it('says what an approval asks after the reply', async () => {

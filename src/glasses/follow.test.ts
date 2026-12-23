@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { offsetAt } from '../audio/speaker'
-import { followTop, lineMap } from './follow'
+import { followTop, lineMap, offsetAtLine } from './follow'
 
 describe('lineMap', () => {
   it('finds the shown line of each spoken word, across rejoined lines', () => {
@@ -41,5 +41,18 @@ describe('offsetAt', () => {
     expect(offsetAt(words, -1)).toBeNull()
     expect(offsetAt(words, 1.5)).toBe(6)
     expect(offsetAt(words, 9)).toBe(12)
+  })
+})
+
+describe('offsetAtLine', () => {
+  const lines = ['First we fix the', 'parser. Then run', 'pnpm test', 'and ship it.']
+  const spoken = 'First we fix the parser. Then run\n\n(code skipped)\n\nand ship it.'
+  it('finds where a shown line starts in the spoken text', () => {
+    expect(spoken.slice(offsetAtLine(spoken, lines, 0))).toBe(spoken)
+    expect(spoken.slice(offsetAtLine(spoken, lines, 1))).toMatch(/^parser\. Then/)
+  })
+  it('goes on after code that is skipped, and to the end past the last word', () => {
+    expect(spoken.slice(offsetAtLine(spoken, lines, 2))).toBe('and ship it.')
+    expect(offsetAtLine(spoken, lines, 9)).toBe(spoken.length)
   })
 })
