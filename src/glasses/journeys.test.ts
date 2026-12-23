@@ -66,6 +66,7 @@ async function glasses({ demo = true, settings = {} as Partial<NewThreadSettings
     },
     tap: () => send({ textEvent: {} }),
     doubleTap: () => send({ sysEvent: { eventType: T.DOUBLE_CLICK_EVENT } }),
+    event: send,
     down: () => send({ textEvent: { eventType: T.SCROLL_BOTTOM_EVENT } }),
     up: () => send({ textEvent: { eventType: T.SCROLL_TOP_EVENT } }),
     /** One swipe reported several times, 60 ms apart. */
@@ -857,6 +858,162 @@ describe('review before sending', () => {
     await g.wait(1000)
     expect(g.text('status')).not.toMatch(/Mic unavailable|review|REC/)
     expect(g.menu()).toContain('Record hands-free')
+  })
+})
+
+describe('hearing a recording before it is sent', () => {
+  beforeEach(() => { vi.stubGlobal('Audio', FakeAudio); (speaker as unknown as { audio: null }).audio = null })
+  afterEach(() => { speaker.stop(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
+
+  /** A recording waiting for review in an open thread. */
+  async function recorded({ words = 'Ship it on Friday' as string | null, settings = {} as Partial<NewThreadSettings> } = {}) {
+    const g = await glasses({ settings: { reviewBeforeSend: true, sendDelay: 0, readAloud: { ...DEFAULT_SETTINGS.readAloud, enabled: true }, ...settings } })
+    const heard = vi.spyOn(g.demo(), 'transcribe').mockResolvedValue(words)
+    const speech = vi.spyOn(g.demo(), 'speech').mockImplementation(async () => ({ url: 'http://t3/speech.mp3', rate: 1, onEnded: () => { throw new Error('Your own message must not be kept') } }))
+    const sent = vi.spyOn(g.demo(), 'sendText')
+    await g.open('Release notes')
+    await g.press()
+    await g.speak()
+    await g.release()
+    return { g, heard, sent, spoken: () => speech.mock.calls.map(([text]) => text), player: () => (speaker as unknown as { audio: FakeAudio }).audio }
+  }
+  type Recorded = Awaited<ReturnType<typeof recorded>>['g']
+  const tapThenHold = async (g: Recorded) => { await g.tap(); await g.press(); await g.release() }
+
+  it('reads the words back on tap, then hold, and sends those words on the next tap', async () => {
+    const { g, heard, sent, spoken, player } = await recorded()
+    expect(g.text('status')).toContain('tap+hold: hear')
+    await tapThenHold(g)
+    expect(spoken()).toEqual(['You said: Ship it on Friday'])
+    expect(g.text('status')).toContain('Ship it on Friday')
+    await g.wait(10_000)
+    expect(sent).not.toHaveBeenCalled()
+    player().end()
+    await g.wait(400)
+    expect(g.text('status')).toContain('tap: send')
+    await g.tap()
+    expect(sent).not.toHaveBeenCalled()
+    await g.wait(1500)
+    expect(sent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'd3' }), expect.stringContaining('Ship it on Friday'))
+    expect(heard).toHaveBeenCalledOnce()
+  })
+
+  it('sends on a plain tap, and at once when a swipe follows it', async () => {
+    const plain = await recorded()
+    await plain.g.tap()
+    await plain.g.tap()
+    expect(plain.sent).not.toHaveBeenCalled()
+    await plain.g.wait(1500)
+    expect(plain.sent).toHaveBeenCalledOnce()
+    expect(plain.spoken()).toEqual([])
+    const swiped = await recorded()
+    await swiped.g.tap()
+    await swiped.g.down()
+    expect(swiped.sent).toHaveBeenCalledOnce()
+  })
+
+  it.each([['exit', T.FOREGROUND_EXIT_EVENT], ['enter', T.FOREGROUND_ENTER_EVENT]])('starts when the same gesture opens the menu (foreground %s), and the late hold does not record', async (_, eventType) => {
+    const { g, sent, spoken } = await recorded()
+    await g.tap()
+    await g.event({ sysEvent: { eventType } })
+    await g.press()
+    await g.release()
+    expect(spoken()).toHaveLength(1)
+    expect(g.text('status')).not.toContain('REC')
+    // The double tap that closes the menu does not reach the recording.
+    await g.event({ sysEvent: { eventType: T.FOREGROUND_ENTER_EVENT } })
+    await g.doubleTap()
+    expect(speaker.busy).toBe(true)
+    expect(g.menu().slice(0, 3)).toEqual(['Send recording', 'Hear it again', 'Discard recording'])
+    await g.pick('Hear it again')
+    expect(spoken()).toHaveLength(2)
+    await g.pick('Send recording')
+    expect(sent).toHaveBeenCalledOnce()
+    expect(speaker.busy).toBe(false)
+  })
+
+  it('stops the voice on a double tap, and the next one leaves the recording for the usual menu', async () => {
+    const { g, sent } = await recorded()
+    await tapThenHold(g)
+    await g.doubleTap()
+    expect(speaker.busy).toBe(false)
+    expect(g.text('status')).toContain('tap: send')
+    await g.doubleTap()
+    expect(g.text('status')).toContain('discarded')
+    expect(g.text('head')).toContain('Release notes')
+    expect(g.menu()).toContain('Record hands-free')
+    await g.wait(5000)
+    expect(sent).not.toHaveBeenCalled()
+  })
+
+  it('keeps a recording paused by a double tap when more double taps come', async () => {
+    const { g } = await recorded()
+    await g.wait(2000)
+    await g.press()
+    await g.speak()
+    await g.doubleTap()
+    await g.doubleTap()
+    await g.doubleTap()
+    expect(g.text('status')).toContain('tap: send')
+  })
+
+  it('stops for a swipe, which discards, and for a hold, which adds more words', async () => {
+    const { g, heard, spoken } = await recorded()
+    await tapThenHold(g)
+    await g.wait(2000)
+    await g.press()
+    expect(speaker.busy).toBe(false)
+    expect(g.text('status')).toContain('REC')
+    await g.speak()
+    await g.release()
+    heard.mockResolvedValue('Ship it on Friday, not Monday')
+    await tapThenHold(g)
+    expect(spoken().at(-1)).toBe('You said: Ship it on Friday, not Monday')
+    await g.down()
+    expect(speaker.busy).toBe(false)
+    expect(g.text('status')).toContain('discarded')
+  })
+
+  it('reads nothing when the words arrive after you discarded it', async () => {
+    const { g, heard, spoken } = await recorded()
+    heard.mockImplementation(() => new Promise(resolve => setTimeout(() => resolve('Too late'), 5000)))
+    await tapThenHold(g)
+    expect(g.text('status')).toContain('getting your words')
+    await g.down()
+    await g.wait(6000)
+    expect(spoken()).toEqual([])
+    expect(speaker.busy).toBe(false)
+  })
+
+  it('plays the recording itself when the server gives no words', async () => {
+    const { g, spoken, player } = await recorded({ words: null })
+    await tapThenHold(g)
+    expect(spoken()).toEqual([])
+    expect(player().src).toMatch(/^blob:/)
+    expect(g.text('status')).toContain('playing your recording')
+  })
+
+  it('does not upload the recording to hear it when speech to text is off', async () => {
+    const { g, heard, player } = await recorded({ settings: { transcribeOnServer: false } })
+    await tapThenHold(g)
+    expect(heard).not.toHaveBeenCalled()
+    expect(player().src).toMatch(/^blob:/)
+  })
+
+  it('says so when no words were heard, or the voice fails', async () => {
+    const { g, spoken } = await recorded({ words: '' })
+    await tapThenHold(g)
+    expect(spoken()).toEqual(['I heard no words.'])
+    vi.spyOn(g.demo(), 'speech').mockRejectedValue(new Error('Download a voice model.'))
+    await g.pick('Hear it again')
+    expect(g.text('status')).toContain('Download a voice model.')
+  })
+
+  it('needs reading aloud to be on; without it a tap sends straight away', async () => {
+    const { g, sent } = await recorded({ settings: { readAloud: DEFAULT_SETTINGS.readAloud } })
+    expect(g.text('status')).not.toContain('hear')
+    await g.tap()
+    expect(sent).toHaveBeenCalledOnce()
   })
 })
 
