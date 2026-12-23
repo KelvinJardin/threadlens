@@ -46,6 +46,7 @@ afterEach(() => {
   for (const m of fleet.state.machines) fleet.machine(m.id)?.stop()
   vi.useRealTimers()
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
 })
 
 describe('Voice', () => {
@@ -150,6 +151,39 @@ describe('Display', () => {
     await openTab('Display')
     fireEvent.change(screen.getByLabelText('Widget key'), { target: { value: ' secret ' } })
     await waitFor(async () => expect(await fleet.widgetKey()).toBe('secret'), { timeout: 2_000 })
+  })
+})
+
+describe('Glasses pop-ups', () => {
+  it('are offered only in builds that contain the widget', async () => {
+    await openTab('Alerts')
+    expect(screen.queryByText('Glasses pop-ups')).toBeNull()
+  })
+
+  it('saves what to hear about, where the widget sends it from', async () => {
+    vi.stubEnv('VITE_WIDGET_ENDPOINT', 'https://bridge.test/widget')
+    const store = memoryStore()
+    fleet = new Fleet(offline, store, 'test')
+    await fleet.init()
+    await fleet.startDemo()
+    render(<App fleet={fleet} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Alerts' }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Any thread asks me something' }))
+    await saved(() => expect(fleet.state.settings.notify.asking).toBe(false))
+    fireEvent.click(screen.getByRole('switch', { name: 'A pinned thread finishes' }))
+    await saved(() => expect(fleet.state.settings.notify.finishedPinned).toBe(false))
+    fireEvent.click(screen.getByRole('switch', { name: "Today's spend passes my budget" }))
+    await saved(() => expect(fleet.state.settings.notify.overBudget).toBe(false))
+    await choose('The pop-up shows', /summary/)
+    await saved(() => expect(fleet.state.settings.notify.detail).toBe('summary'))
+    await choose('A limit passes', 'Never')
+    await saved(() => expect(fleet.state.settings.notify.limitPercent).toBe(0))
+    fireEvent.click(screen.getByRole('switch', { name: 'Quiet hours' }))
+    await screen.findByText('From')
+    await choose('From', '23:30')
+    await saved(async () => expect(JSON.parse((await store.get('t3g2.notifyPrefs'))!)).toMatchObject({
+      asking: false, finishedPinned: false, overBudget: false, limitPercent: 0, detail: 'summary', quietFrom: '23:30', quietTo: '07:00',
+    }))
   })
 })
 

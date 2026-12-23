@@ -19,6 +19,10 @@ Only the T3 Code servers you pair it with, at the addresses you enter or approve
 
 When recording finishes, transcription on your paired T3 server can start during the countdown. Cancelling stops delivery to the thread. It cannot retract audio already submitted for transcription. Empty, very short or silent recordings are discarded on the device and never uploaded. The T3 server turns it into text with its own local speech model, and the text is sent to your thread; if it cannot, the recording is attached to the thread as a WAV file and the agent transcribes it on that machine. This app does not transcribe audio itself or send it anywhere else. In demo mode nothing is uploaded at all.
 
+## Dashboard widget and glasses pop-ups
+
+Only builds you make yourself with your own widget bridge have these. The Even Realities app then asks your bridge for the widget and for pop-ups about once a minute, and sends the widget key, your pop-up choices, daily budget and time zone, and an ID that Even assigns to your phone. Your bridge stores that ID with your choices so it knows where a pop-up may go. A pop-up carries the thread's name, and a short summary of its question or reply if you ask for one.
+
 ## Stored on your phone
 
 - Each paired address, its session ID when available, and its access token (issued by your server when you pair, revocable there at any time with `t3 auth session revoke`).
