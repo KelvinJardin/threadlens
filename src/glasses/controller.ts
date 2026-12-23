@@ -125,11 +125,6 @@ const MENU_READ_HERE = 71
 const MENU_STOP_READING = 72
 const MENU_AUTO_READ = 73
 const MENU_HEAR = 74
-/**
- * Tap, then hold, plays a recording back before it is sent. The tap arrives first and also means "send", so
- * a tap waits this long for the hold (or the glasses' menu, which the same gesture opens).
- */
-const HEAR_WINDOW_MS = 1500
 /** A double tap this soon after the menu or a notification came or went was meant for that, not for us. */
 const COVERED_MS = 1000
 
@@ -260,17 +255,14 @@ export class GlassesController {
   private rendering: Promise<void> = Promise.resolve()
   /** A hands-free recording: started from the menu, so it keeps going after the touchpad is released. */
   private latched = false
-  /** Set while a tap on a recording waits to see if a hold follows (see HEAR_WINDOW_MS). */
-  private tapped: ReturnType<typeof setTimeout> | undefined
   /** The recording is being played back, and what the status row says about that. */
   private hearing = false
   private hearNote: string | null = null
   /** Bumped by every start and stop, so words that arrive after a stop are not read. */
   private hearRun = 0
-  private heardAt = 0
   /** The words for the recording under review, and how much of it they cover. */
   private reviewed: { machine: Machine | undefined; bytes: number; words: Promise<string | null> } | null = null
-  /** The recording was ended by you, not paused by a notification or a double tap. */
+  /** You ended the recording or listened to it, so a double tap discards it. Not one that a notification or a double tap paused. */
   private finished = false
   private coveredAt = 0
   private latest: { layout: string; boxes: Box[]; menu?: Array<[number, string]>; images: ImageSlot[] } | null = null
@@ -1244,9 +1236,8 @@ export class GlassesController {
   private statusRow(busy: boolean): { text: string; brightness: number } {
     if (this.recorder.paused && this.canHear) {
       const at = `□ ${clock(this.recorder.elapsedMs)}   `
-      if (this.tapped) return { text: `${at}sending… · keep holding to hear it`, brightness: BRIGHT }
       if (this.hearNote) return { text: clipWidth(at + this.hearNote, FULL_W), brightness: BRIGHT }
-      return { text: `${at}tap: send · tap+hold: hear · swipe: discard`, brightness: BRIGHT }
+      return { text: `${at}tap: send · swipe: hear · ${this.finished ? '2x: discard' : 'hold: continue'}`, brightness: BRIGHT }
     }
     if (this.recorder.paused) {
       const how = this.reviews ? 'tap: send · swipe: discard · hold: continue' : 'hold: continue · tap: send · swipe: discard'
@@ -1998,8 +1989,7 @@ export class GlassesController {
   /** The glasses menu (tap, then long press) on screens that can record. */
   private voiceMenu(): Array<[number, string]> {
     if (this.hold) return [[MENU_CANCEL_SEND, 'Cancel voice send']]
-    // Tap, then hold, also opens this menu. Send is first, so while it is open a tap still sends.
-    if (this.recorder.paused && this.canHear) return [[MENU_SEND_NOW, 'Send recording'], [MENU_HEAR, 'Hear it again'], [MENU_DISCARD, 'Discard recording']]
+    if (this.recorder.paused && this.canHear) return [[MENU_SEND_NOW, 'Send recording'], [MENU_HEAR, 'Hear recording'], [MENU_DISCARD, 'Discard recording']]
     if (this.latched && this.recorder.busy) return [[MENU_SEND_NOW, 'Send recording'], [MENU_DISCARD, 'Discard recording']]
     return [[MENU_RECORD, 'Record hands-free']]
   }
@@ -2303,16 +2293,6 @@ export class GlassesController {
   /** With reviewing and reading aloud both on, a recording can be heard before it is sent. */
   private get canHear() { return this.reviews && this.readSettings.enabled }
 
-  /** A tap on a recording waiting for review: send it, unless a hold follows to hear it first. */
-  private tapReview() {
-    if (!this.canHear) return void this.stopAndSend()
-    if (this.tapped) return
-    this.stopHearing()
-    void this.reviewWords() // either way the words are needed next
-    this.tapped = setTimeout(() => { this.tapped = undefined; void this.stopAndSend() }, HEAR_WINDOW_MS)
-    void this.refresh()
-  }
-
   /** The server's words for the recording so far, asked for once: what you hear is what is sent. Null when it cannot. */
   private reviewWords(): Promise<string | null> {
     const machine = this.voiceMachine()
@@ -2330,8 +2310,6 @@ export class GlassesController {
 
   /** Reads back what the server heard, or plays the recording itself when there are no words for it. */
   private async hearRecording() {
-    clearTimeout(this.tapped)
-    this.tapped = undefined
     if (!this.recorder.paused || !this.canHear) return
     this.stopHearing()
     const run = this.hearRun
@@ -2340,7 +2318,7 @@ export class GlassesController {
       this.hearNote = text
       void this.refresh()
     }
-    this.heardAt = Date.now()
+    this.finished = true
     const pcm = this.recorder.captured()
     const problem = audioProblem(pcm)
     if (problem) return note(AUDIO_PROBLEM_TEXT[problem])
@@ -2371,8 +2349,6 @@ export class GlassesController {
   private stopHearing() {
     this.hearRun++
     this.hearNote = null
-    clearTimeout(this.tapped)
-    this.tapped = undefined
     if (this.hearing) speaker.stop()
   }
 
@@ -2490,11 +2466,7 @@ export class GlassesController {
       else if (any(T.CLICK_EVENT)) holdInput(this.hold, 'tap')
       return
     }
-    if (any(T.FOREGROUND_EXIT_EVENT) || any(T.FOREGROUND_ENTER_EVENT)) {
-      this.coveredAt = Date.now()
-      // Tap, then hold, opened the glasses' menu: that hold asked to hear the recording.
-      if (this.tapped) void this.hearRecording()
-    }
+    if (any(T.FOREGROUND_EXIT_EVENT) || any(T.FOREGROUND_ENTER_EVENT)) this.coveredAt = Date.now()
     // Something else took the screen (a notification, the Even menu): pause, don't lose the recording.
     if (any(T.FOREGROUND_EXIT_EVENT)) {
       this.awayAt = Date.now()
@@ -2517,7 +2489,7 @@ export class GlassesController {
         // Leaves a finished recording, so the usual menu is back. One paused by a double tap or a
         // notification stays: more double taps are likely for more notifications.
         if (!this.canHear || Date.now() - this.coveredAt < COVERED_MS) return
-        if (this.hearing || this.hearNote || this.tapped) this.stopHearing()
+        if (this.hearing || this.hearNote) this.stopHearing()
         else if (this.finished) void this.cancelRecording('Recording discarded.')
         void this.refresh()
       }
@@ -2536,9 +2508,6 @@ export class GlassesController {
       return
     }
     if (sys === T.LONG_PRESS_EVENT) {
-      if (this.tapped) return void this.hearRecording()
-      // The same hold, after the menu it opened already started the voice.
-      if (this.recorder.paused && Date.now() - this.heardAt < HEAR_WINDOW_MS) return
       if (this.latched && !this.recorder.paused) return // hands-free: the touchpad is not held
       this.latched = false // holding to continue a paused hands-free recording goes back to push-to-talk
       if (this.screen === 'list' && this.page && isThreadPage(this.page)) void this.startRecording()
@@ -2553,9 +2522,8 @@ export class GlassesController {
     }
 
     if (this.recorder.paused) {
-      if (any(T.CLICK_EVENT)) this.tapReview()
-      // After a tap a swipe sends now, as it does during the countdown.
-      else if (this.tapped && way) void this.stopAndSend()
+      if (any(T.CLICK_EVENT)) void this.stopAndSend()
+      else if (way && this.canHear) { if (!repeat) void this.hearRecording() }
       else if (text === T.SCROLL_TOP_EVENT || text === T.SCROLL_BOTTOM_EVENT) void this.cancelRecording('Recording discarded.')
       return
     }
