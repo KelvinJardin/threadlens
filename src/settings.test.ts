@@ -115,6 +115,10 @@ describe('settings', () => {
     expect(normalizeSettings({ perModelLimits: false }).perModelLimits).toBe(false)
     expect(normalizeSettings({ perModelLimits: 'no' }).perModelLimits).toBe(true)
   })
+  it('shows T3 groups unless switched off', () => {
+    expect(normalizeSettings({}).threadGroups).toBe(true)
+    expect(normalizeSettings({ threadGroups: false }).threadGroups).toBe(false)
+  })
   it('groups threads by project only when switched on', () => {
     expect(normalizeSettings({}).groupByProject).toBe(false)
     expect(normalizeSettings({ groupByProject: true }).groupByProject).toBe(true)

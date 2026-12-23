@@ -32,6 +32,8 @@ export interface NewThreadSettings {
   listFields: ListField[]
   /** List threads that are not pinned under a heading for each project. */
   groupByProject: boolean
+  /** Threads grouped in T3 share one row in the list, which opens to show them. */
+  threadGroups: boolean
   /** Pages shown on the glasses, and the one the app opens on. */
   pages: Page[]
   startPage: Page
@@ -311,6 +313,7 @@ export const DEFAULT_SETTINGS: NewThreadSettings = {
   clock: '12h',
   listFields: DEFAULT_LIST_FIELDS,
   groupByProject: false,
+  threadGroups: true,
   pages: PAGES.map(p => p.value),
   startPage: 'pinned',
   threadPages: [],
@@ -347,6 +350,7 @@ export function normalizeSettings(raw: unknown): NewThreadSettings {
     clock: CLOCKS.some(c => c.value === o.clock) ? (o.clock as ClockFormat) : DEFAULT_SETTINGS.clock,
     listFields: normalizeListFields(o.listFields),
     groupByProject: o.groupByProject === true,
+    threadGroups: o.threadGroups !== false,
     // Settings saved before the Scheduled tasks page existed (they have no `alerts` yet) get it switched on.
     ...pagesOf(Array.isArray(o.pages) && o.alerts === undefined && !o.pages.includes('tasks') ? [...o.pages, 'tasks'] : o.pages, o.startPage, normalizeThreadPages(o.threadPages)),
     alerts: normalizeAlerts(o.alerts),
