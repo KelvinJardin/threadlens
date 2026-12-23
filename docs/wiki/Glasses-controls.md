@@ -19,7 +19,7 @@ Swipe to move, tap to choose and double tap to go back. Tap and then hold to ope
 
 ## Change your mind before sending
 
-To confirm every message, turn on **Voice → Review before sending** on the phone: letting go stops the recording, a tap sends it, a swipe discards it and a hold adds more.
+To confirm every message, turn on **Voice → Review before sending** on the phone: letting go stops the recording, a tap sends it, a swipe discards it and a hold adds more. With **Read replies aloud** on too, tap, then hold, to hear the message before you send it.
 
 Release the touchpad to start the countdown. Swipe to send immediately. Tap to pause, then hold to discard or swipe to send. A paused message expires after a minute. The menu also offers **Cancel voice send**. A zero-second delay skips the countdown.
 

@@ -106,14 +106,20 @@ export class Recorder {
     }
     if (this.state === 'recording') await this.bridge.audioControl(false).catch(() => {})
     if (this.state !== 'recording' && this.state !== 'paused') return null
+    const pcm = this.captured()
+    this.reset()
+    return { pcm }
+  }
+
+  /** What was said so far, without ending the recording. */
+  captured(): Uint8Array {
     const pcm = new Uint8Array(this.bytes)
     let offset = 0
     for (const chunk of this.chunks) {
       pcm.set(chunk, offset)
       offset += chunk.byteLength
     }
-    this.reset()
-    return { pcm }
+    return pcm
   }
 
   async cancel() {
