@@ -31,7 +31,7 @@ Only builds you make yourself with your own widget bridge have these. The Even R
 
 - Each paired address, its session ID when available, and its access token (issued by your server when you pair, revocable there at any time with `t3 auth session revoke`).
 - Your settings for new threads, and which threads you have already seen.
-- With reading aloud on, the audio and word timings of replies played to the end, for up to an hour (30 at most), so hearing one again does not make it again.
+- With reading aloud on, the audio and word timings of replies played to the end, for up to an hour (at most 5 replies and 50 MB), so hearing one again does not make it again.
 
 Thread Lens uses both Even Hub storage and the embedded browser’s local storage on your phone. Removing a machine deletes its local tokens. To invalidate the sessions on the server, follow the revocation instructions shown after removal.
 
