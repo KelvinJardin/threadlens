@@ -11,6 +11,10 @@ import { isBusy, isGlassesThread, isOtherThread, toPinned } from './pinned'
 import { closeRpc, rpc, warmRpc } from './rpc'
 import { parseServerConfig, type ServerConfig } from './serverConfig'
 import { setThreadPinned, respondToRequest, sendTextMessage, sendVoiceMessage, type RequestResponse } from './send'
+import { speechCache, speechKey } from '../audio/speechCache'
+import { chooseSpeech, readCatalog, readTimings, startSpeech, type SpeechCatalog, type SynthesisProvider } from './readAloud'
+import type { SpeechAudio } from '../audio/speaker'
+import type { ReadAloudSettings } from '../settings'
 import { reachable, routeName, type Routes } from './routes'
 import { sessionExpired, type Session } from './session'
 import { applyShellItem, emptyShell, type ShellItem, type ShellState } from './shellStore'
@@ -21,7 +25,7 @@ import {
   settleThread as settleThreadCommand, snoozeThread as snoozeThreadCommand, stopThread as stopThreadCommand,
   unsettleThread as unsettleThreadCommand,
 } from './threadActions'
-import type { PinnedThread, ThreadStatus } from './types'
+import type { PinnedThread, ThreadMessage, ThreadStatus } from './types'
 import { fetchShell } from './http'
 import { fromSnapshot as shellFromSnapshot } from './shellStore'
 
@@ -455,6 +459,61 @@ export class Machine {
     return this.guard(() => launchThread(this.net, this.session, { ...input, config }))
   }
 
+  private catalogs = new Map<SynthesisProvider, { at: number; catalog: Promise<SpeechCatalog> }>()
+
+  /** The provider's models and voices, kept for a minute (a model download changes it). */
+  speechCatalog(provider: SynthesisProvider, fresh = false): Promise<SpeechCatalog> {
+    const cached = this.catalogs.get(provider)
+    if (cached && !fresh && Date.now() - cached.at < 60_000) return cached.catalog
+    const catalog = this.guard(() => readCatalog(this.net, this.session, provider))
+    catalog.catch(() => this.catalogs.delete(provider))
+    this.catalogs.set(provider, { at: Date.now(), catalog })
+    return catalog
+  }
+
+  /** Starts reading `text` aloud on this machine; returns the audio stream's URL and its playback rate. */
+  async speech(text: string, settings: ReadAloudSettings): Promise<SpeechAudio> {
+    if (!settings.enabled) throw new Error('Read aloud is off. Turn it on in the phone app.')
+    const provider = settings.provider
+    const choice = chooseSpeech(await this.speechCatalog(provider), settings)
+    const cache = speechCache()
+    const key = speechKey({ origin: this.session.origin, provider, model: choice.model, voice: choice.voice, speed: choice.speed, text })
+    const kept = await cache.lookup(key, choice.rate)
+    if (kept) return kept
+    const { url, token } = await this.guard(() => startSpeech(this.net, this.session, provider, text, choice))
+    return {
+      url,
+      rate: choice.rate,
+      timings: after => readTimings(this.net, this.session, token, after),
+      // Played to the end: keep a copy for an hour, so reading it again asks the server for nothing.
+      onEnded: (words, seconds) => { void cache.save(key, url, u => this.fetchAudio(u), words, seconds) },
+    }
+  }
+
+  /** A finished speech's MP3, read again from its URL; null when the server no longer has it. */
+  private fetchAudio(url: string): Promise<Blob | null> {
+    // XMLHttpRequest, not net.fetch: inside the Even app fetch is a native bridge that may not carry
+    // binary bodies. The audio URL needs no headers and the server allows any origin.
+    return new Promise(resolve => {
+      const xhr = new XMLHttpRequest()
+      xhr.open('GET', url)
+      xhr.responseType = 'blob'
+      xhr.timeout = 60_000
+      xhr.onload = () => {
+        const blob = xhr.status === 200 ? (xhr.response as Blob | null) : null
+        resolve(blob && blob.size ? new Blob([blob], { type: 'audio/mpeg' }) : null)
+      }
+      xhr.onerror = xhr.ontimeout = () => resolve(null)
+      xhr.send()
+    })
+  }
+
+  /** The newest reply in a thread, read fresh from the server; none if you have written since. */
+  async latestReply(threadId: string): Promise<ThreadMessage | undefined> {
+    const snapshot = await this.guard(() => fetchThread(this.net, this.session, threadId))
+    return newestReply(snapshot.projection.messages)
+  }
+
   private async guard<T>(run: () => Promise<T>): Promise<T> {
     const session = this.session
     try {
@@ -464,6 +523,12 @@ export class Machine {
       throw error
     }
   }
+}
+
+/** The last reply, unless a message of yours came after it (then there is nothing new to read). */
+export function newestReply(messages: readonly ThreadMessage[]): ThreadMessage | undefined {
+  const last = messages.findLast(m => (m.role === 'user' || m.role === 'assistant') && m.text.trim())
+  return last?.role === 'assistant' ? last : undefined
 }
 
 function pinOrder(a: { id: string; pinOrderKey?: string | null; createdAt: string }, b: typeof a): number {
