@@ -6,10 +6,12 @@ const FULL_RETRY_MS = 5000
 export interface OneDownload {
   /** For the player. */
   url: string
-  /** All of the audio, or null while it is still coming (or when it broke off). */
-  audio: () => Blob | null
-  /** Stops the download and frees the URL. Audio that already came whole stays in `audio()`. */
+  /** All of the audio once it has come, or null when it broke off. */
+  whole: Promise<Blob | null>
+  /** Nothing plays it any more: frees the URL. The download goes on, so that `whole` still comes. */
   release: () => void
+  /** Stops the download too. */
+  abort: () => void
 }
 
 function bytesOf(text: string): Uint8Array<ArrayBuffer> {
@@ -35,6 +37,8 @@ export function oneDownload(source: string): OneDownload | null {
   let state: 'coming' | 'whole' | 'broken' = 'coming'
   let released = false
   let buffer: SourceBuffer | null = null
+  let arrived!: (audio: Blob | null) => void
+  const whole = new Promise<Blob | null>(resolve => { arrived = resolve })
   let retry: ReturnType<typeof setTimeout> | undefined
 
   const feed = () => {
@@ -71,20 +75,24 @@ export function oneDownload(source: string): OneDownload | null {
   xhr.onload = () => {
     take()
     state = read ? 'whole' : 'broken'
+    arrived(read ? new Blob(parts, { type: MP3 }) : null)
     feed()
   }
-  xhr.onerror = () => { state = 'broken'; feed() }
+  xhr.onerror = () => { state = 'broken'; arrived(null); feed() }
   xhr.send()
 
-  return {
-    url,
-    audio: () => (state === 'whole' ? new Blob(parts, { type: MP3 }) : null),
-    release: () => {
-      if (released) return
-      released = true
-      clearTimeout(retry)
-      if (state === 'coming') xhr.abort()
-      URL.revokeObjectURL(url)
-    },
+  const release = () => {
+    if (released) return
+    released = true
+    clearTimeout(retry)
+    URL.revokeObjectURL(url)
   }
+  const abort = () => {
+    release()
+    if (state !== 'coming') return
+    state = 'broken'
+    xhr.abort()
+    arrived(null)
+  }
+  return { url, whole, release, abort }
 }
