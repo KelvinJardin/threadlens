@@ -395,6 +395,28 @@ describe('menus', () => {
   })
 })
 
+describe('the menu remembers the last pick', () => {
+  it('puts it at the top on that kind of screen only', async () => {
+    const g = await glasses()
+    await g.pick('Usage')
+    await g.doubleTap()
+    expect(g.menu()[0]).toBe('Usage')
+    await g.open('Fix flaky checkout')
+    expect(g.menu()[0]).toBe('Record hands-free')
+    await g.pick('Continue')
+    await g.wait(5000)
+    expect(g.menu()[0]).toBe('Continue')
+  })
+
+  it('never puts Stop there', async () => {
+    const g = await glasses()
+    await g.open('Fix flaky checkout')
+    await g.pick('Stop')
+    await g.wait(5000)
+    expect(g.menu()[0]).not.toBe('Stop')
+  })
+})
+
 describe('answering the agent', () => {
   it('sends an approval with one tap on the chosen option', async () => {
     const g = await glasses()
