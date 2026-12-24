@@ -57,6 +57,10 @@ describe('settings', () => {
     expect(normalizeSettings({ runtimeMode: 'approval-required' }).runtimeMode).toBe('approval-required')
     expect(normalizeSettings({ runtimeMode: 'full-access' }).runtimeMode).toBe('full-access')
   })
+  it('opens on what waits on you only when turned on', () => {
+    expect(normalizeSettings({}).alerts.openOnAsk).toBe(false)
+    expect(normalizeSettings({ alerts: { openOnAsk: true } }).alerts.openOnAsk).toBe(true)
+  })
   it('falls back to defaults for missing or junk input', () => {
     expect(normalizeSettings(undefined)).toEqual(DEFAULT_SETTINGS)
     expect(normalizeSettings('nope')).toEqual(DEFAULT_SETTINGS)

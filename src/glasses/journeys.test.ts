@@ -73,6 +73,8 @@ async function glasses({ demo = true, settings = {} as Partial<NewThreadSettings
       for (let i = 0; i < times; i++) { handler({ textEvent: { eventType: way === 'up' ? T.SCROLL_TOP_EVENT : T.SCROLL_BOTTOM_EVENT } } as EvenHubEvent); await wait(60) }
       await wait(400)
     },
+    /** Something else takes the glasses screen, or gives it back. */
+    system: (eventType: number) => send({ sysEvent: { eventType } }),
     press: () => send({ sysEvent: { eventType: T.LONG_PRESS_EVENT } }),
     release: () => send({ sysEvent: { eventType: T.LONG_PRESS_RELEASE_EVENT } }),
     speak: () => send({ audioEvent: { audioPcm: speech() } }),
@@ -248,7 +250,7 @@ describe('menus', () => {
   it('put Stop within reach on a running thread, and Settle and Pin after the quick replies', async () => {
     const g = await glasses()
     await g.open('Fix flaky checkout')
-    expect(g.menu()).toEqual(['Record hands-free', 'Stop', 'Continue', 'Ship it', 'Explain briefly', 'Stop and summarize', 'Settle', 'Unpin thread'])
+    expect(g.menu()).toEqual(['Record hands-free', 'Stop', 'Open: Migrate billing to v2 API', 'Continue', 'Ship it', 'Explain briefly', 'Stop and summarize', 'Settle', 'Unpin thread'])
   })
 })
 
@@ -801,7 +803,7 @@ describe('the suggested reply', () => {
     const sent = vi.spyOn(g.demo(), 'sendText')
     await g.open('Release notes')
     expect(g.text('status')).toContain('next: “commit this”')
-    expect(g.menu().slice(0, 3)).toEqual(['Record hands-free', 'Send: commit this', 'Continue'])
+    expect(g.menu().slice(0, 4)).toEqual(['Record hands-free', 'Open: Migrate billing to v2 API', 'Send: commit this', 'Continue'])
     await g.pick('Send: commit this')
     expect(sent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'd3' }), 'commit this')
     await g.wait(15_000)
@@ -851,6 +853,96 @@ describe('a swipe the glasses report twice', () => {
     await g.tap()
     await g.up()
     expect(g.text('body')).not.toBe(both)
+  })
+})
+
+describe('threads that wait on you', () => {
+  const away = async (g: Awaited<ReturnType<typeof glasses>>, ms: number) => {
+    await g.system(T.FOREGROUND_EXIT_EVENT)
+    await g.wait(ms)
+    await g.system(T.FOREGROUND_ENTER_EVENT)
+    await g.wait(1000)
+  }
+  const openOnAsk = { alerts: { ...DEFAULT_SETTINGS.alerts, openOnAsk: true } }
+  /** Every demo thread that asked something is answered elsewhere, or one asks again. */
+  async function waiting(g: Awaited<ReturnType<typeof glasses>>, ids: string[]) {
+    const demo = g.demo() as unknown as { threads: Map<string, { shell: Record<string, unknown> }>; publish(): void }
+    for (const [id, t] of demo.threads) {
+      if (ids.includes(id)) t.shell = { ...t.shell, status: 'waiting', activityRunStatus: 'waiting', pendingRuntimeRequest: { kind: 'approval' } }
+      else if (t.shell.pendingRuntimeRequest) t.shell = { ...t.shell, status: 'completed', activityRunStatus: 'completed', pendingRuntimeRequest: null }
+    }
+    demo.publish()
+    await g.demo().poll()
+    await g.wait(1000)
+  }
+
+  it('are counted beside the open thread, not counting it, and the menu opens the next one ready to answer', async () => {
+    const g = await glasses()
+    await g.open('Fix flaky checkout')
+    expect(g.text('side')).toContain('2 waiting')
+    const respond = vi.spyOn(g.demo(), 'respond')
+    await g.pick('Open: Migrate billing to v2 API')
+    expect(g.screen()).toContain('pnpm db:migrate')
+    await g.doubleTap()
+    expect(g.text('head')).toContain('Migrate billing')
+    expect(g.text('side')).toContain('1 waiting')
+    expect(respond).not.toHaveBeenCalled()
+  })
+
+  it('open as named in the menu, or not at all', async () => {
+    const g = await glasses()
+    await g.open('Fix flaky checkout')
+    const open = g.menuItem('Open: Migrate billing to v2 API')
+    await waiting(g, ['d7'])
+    await g.wait(10_000) // the alert about it has gone
+    await open()
+    expect(g.text('status')).toContain('no longer waiting')
+    expect(g.text('head')).toContain('Fix flaky checkout')
+    expect(g.text('side')).toContain('1 waiting')
+  })
+
+  it('do not take over when the app opens, unless you turned that on', async () => {
+    const g = await glasses()
+    await away(g, 60_000)
+    expect(g.text('body')).toContain('Fix flaky checkout')
+  })
+
+  it('open by themselves when you come back after a while, but not from a quick look away', async () => {
+    const g = await glasses({ settings: openOnAsk })
+    // The app opened on it; go back to the list.
+    expect(g.screen()).toContain('pnpm db:migrate')
+    await g.doubleTap()
+    await g.doubleTap()
+    await away(g, 5_000)
+    expect(g.screen()).not.toContain('pnpm db:migrate')
+    await away(g, 60_000)
+    expect(g.screen()).toContain('pnpm db:migrate')
+  })
+
+  it('open by themselves only just after the app opened, never later', async () => {
+    const g = await glasses({ settings: openOnAsk })
+    await g.doubleTap()
+    await g.doubleTap()
+    await waiting(g, [])
+    await away(g, 60_000)
+    await g.wait(10_000)
+    await waiting(g, ['d2'])
+    expect(g.screen()).not.toContain('pnpm db:migrate')
+  })
+
+  it('ignore a tap in the moment they open', async () => {
+    const g = await glasses({ settings: openOnAsk })
+    const respond = vi.spyOn(g.demo(), 'respond')
+    await g.doubleTap()
+    await g.doubleTap()
+    await g.system(T.FOREGROUND_EXIT_EVENT)
+    await g.wait(60_000)
+    await g.system(T.FOREGROUND_ENTER_EVENT)
+    await g.tap()
+    expect(respond).not.toHaveBeenCalled()
+    await g.wait(1000)
+    await g.tap()
+    expect(respond).toHaveBeenCalledOnce()
   })
 })
 
