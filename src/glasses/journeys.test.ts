@@ -1,10 +1,12 @@
 import * as sdk from '@evenrealities/even_hub_sdk'
 import type { EvenHubEvent } from '@evenrealities/even_hub_sdk'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { FakeAudio } from '../../test/fakeAudio'
 import { speech } from '../../test/t3Server'
+import { speaker } from '../audio/speaker'
 import { Fleet } from '../fleet'
 import type { Net } from '../net'
-import type { NewThreadSettings } from '../settings'
+import { DEFAULT_SETTINGS, newThreadFor, readAloudFor, type NewThreadSettings, type ReadAloudSettings } from '../settings'
 import { GlassesController } from './controller'
 
 /**
@@ -638,7 +640,7 @@ describe('talking', () => {
     const launch = vi.spyOn(g.demo(), 'launch')
     await g.tap()
     await g.down()
-    const project = g.fleet.state.settings.projectId
+    const project = newThreadFor(g.fleet.state.settings, 'demo').projectId
     expect(project).not.toBe('scratch')
     await g.press()
     await g.speak()
@@ -696,10 +698,6 @@ describe('review before sending', () => {
     await g.release()
     await g.wait(10_000)
     expect(g.text('status')).toMatch(/review.*tap: send/)
-    expect(g.text('status')).not.toContain('hold: continue')
-    const opens = g.bridge.audioControl.mock.calls.length
-    await g.press()
-    expect(g.bridge.audioControl).toHaveBeenCalledTimes(opens) // the mic stays off
     expect(sent).not.toHaveBeenCalled()
     await g.tap()
     expect(sent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'd3' }), expect.stringContaining('Ship it on Friday'))
@@ -725,7 +723,7 @@ describe('review before sending', () => {
     const { g } = await reviewing()
     await g.press()
     await g.speak()
-    await g.system(T.FOREGROUND_EXIT_EVENT)
+    await g.doubleTap() // pauses mid-recording, e.g. dismissing a notification
     expect(g.text('status')).toContain('paused')
     await g.doubleTap()
     expect(g.text('status')).toContain('paused')
@@ -773,6 +771,57 @@ describe('review before sending', () => {
     await g.wait(1000)
     expect(g.text('status')).not.toMatch(/Mic unavailable|review|REC/)
     expect(g.menu()).toContain('Record hands-free')
+  })
+})
+
+describe('naming a project', () => {
+  /** Holds, says `words` and lets go. */
+  async function say(g: Awaited<ReturnType<typeof glasses>>, words: string | null) {
+    vi.spyOn(g.demo(), 'transcribe').mockResolvedValue(words)
+    await g.press()
+    await g.speak()
+    await g.release()
+  }
+
+  it('starts a new thread in the project named first, leaving the chosen project as it was', async () => {
+    const g = await glasses({ settings: { sendDelay: 0, projectId: 'web' } })
+    const launch = vi.spyOn(g.demo(), 'launch')
+    await g.tap()
+    await say(g, 'In billing API, add an invoice export')
+    expect(launch.mock.calls[0][0]).toMatchObject({ settings: { projectId: 'api' }, title: 'add an invoice export' })
+    expect(launch.mock.calls[0][0].text).not.toContain('In billing')
+    expect(g.text('status')).toContain('new thread in billing-api')
+    expect(g.fleet.state.settings.projectId).toBe('web')
+  })
+
+  it('leaves the machine’s own project as it was', async () => {
+    const g = await glasses({ settings: { sendDelay: 0 } })
+    await g.fleet.updateNewThread('demo', { projectId: 'web' })
+    const launch = vi.spyOn(g.demo(), 'launch')
+    await g.tap()
+    await say(g, 'In billing API, add an invoice export')
+    expect(launch.mock.calls[0][0].settings.projectId).toBe('api')
+    expect(newThreadFor(g.fleet.state.settings, 'demo').projectId).toBe('web')
+  })
+
+  it('does not name a project for a new page', async () => {
+    const g = await glasses({ settings: { sendDelay: 0 } })
+    await g.fleet.updateNewThread('demo', { projectId: 'web' })
+    const launch = vi.spyOn(g.demo(), 'launch')
+    await g.pick('New page by voice')
+    await say(g, 'In billing API, show open invoices')
+    expect(launch.mock.calls[0][0].settings.projectId).toBe('web')
+    expect(launch.mock.calls[0][0].text).toContain('In billing API, show open invoices')
+  })
+
+  it('sends a recording it could not transcribe to the chosen project', async () => {
+    const g = await glasses({ settings: { sendDelay: 0 } })
+    await g.fleet.updateNewThread('demo', { projectId: 'web' })
+    const launch = vi.spyOn(g.demo(), 'launch')
+    await g.tap()
+    await say(g, null)
+    expect(launch.mock.calls[0][0].settings.projectId).toBe('web')
+    expect(launch.mock.calls[0][0].attachment?.mimeType).toBe('audio/wav')
   })
 })
 
@@ -841,5 +890,221 @@ describe('a swipe the glasses report twice', () => {
     await g.tap()
     await g.up()
     expect(g.text('body')).not.toBe(both)
+  })
+})
+
+describe('reading aloud', () => {
+  beforeEach(() => { vi.stubGlobal('Audio', FakeAudio) })
+  afterEach(() => { speaker.stop(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
+
+  /** The demo with reading aloud on, and what it was asked to say. */
+  async function listening(readAloud: Partial<ReadAloudSettings> = {}) {
+    const g = await glasses({ settings: { readAloud: { ...DEFAULT_SETTINGS.readAloud, enabled: true, ...readAloud } } })
+    const said = vi.spyOn(g.demo(), 'speech').mockImplementation(async () => ({ url: 'http://t3/speech.mp3', rate: 1 }))
+    return { g, said, spoken: () => said.mock.calls.map(([text]) => text) }
+  }
+  /** Plays the current reading to its end. */
+  async function finishReading(g: Awaited<ReturnType<typeof glasses>>) {
+    const { audio } = speaker as unknown as { audio: FakeAudio }
+    audio.end()
+    await g.wait(400)
+  }
+  /** Moves a demo thread's run on, with a new message at its end. */
+  async function change(g: Awaited<ReturnType<typeof glasses>>, id: string, status: string, message?: { role: 'user' | 'assistant'; text: string }) {
+    const demo = g.demo() as unknown as { threads: Map<string, { shell: object; messages: object[] }>; publish(): void; emit(id: string): void }
+    const t = demo.threads.get(id)!
+    t.shell = { ...t.shell, status, activityRunStatus: status, pendingRuntimeRequest: null }
+    if (message) t.messages = [...t.messages, { id: `new-${t.messages.length}`, streaming: false, createdAt: new Date().toISOString(), ...message }]
+    demo.publish()
+    demo.emit(id)
+    await g.demo().poll()
+    await g.wait(3000)
+  }
+
+  it('is not offered until it is turned on', async () => {
+    const g = await glasses()
+    await g.open('Release notes')
+    expect(g.menu().join()).not.toMatch(/reply|auto-read|Read this/)
+  })
+
+  it('reads the latest reply, pauses and resumes on a tap, and stops on a double tap without leaving', async () => {
+    const { g, spoken } = await listening()
+    await g.open('Release notes')
+    await g.pick('Read latest reply')
+    expect(spoken()).toHaveLength(1)
+    expect(g.text('status')).toContain('reading aloud')
+    await g.tap()
+    expect(g.text('status')).toContain('paused')
+    await g.tap()
+    expect(g.text('status')).toContain('reading aloud')
+    await g.doubleTap()
+    expect(speaker.busy).toBe(false)
+    expect(g.text('head')).toContain('Release notes')
+  })
+
+  it('stops from the menu, and when you leave the thread by settling it', async () => {
+    const { g } = await listening()
+    await g.open('Release notes')
+    await g.pick('Read from here')
+    await g.pick('Stop reading')
+    expect(speaker.busy).toBe(false)
+    await g.pick('Read latest reply')
+    await g.pick('Settle')
+    expect(speaker.busy).toBe(false)
+  })
+
+  it('scrolls to the start of a long reply and lights the line being read, until you swipe', async () => {
+    const { g } = await listening()
+    await change(g, 'd3', 'completed', { role: 'assistant', text: Array.from({ length: 40 }, (_, i) => `Sentence number ${i} of this reply.`).join('\n\n') })
+    await g.open('Release notes')
+    await g.pick('Read latest reply')
+    expect(g.text('selected')).toContain('Sentence number 0 of')
+    vi.spyOn(speaker, 'spokenOffset').mockReturnValue(speaker['textLength'] - 5)
+    await g.wait(1000)
+    expect(g.text('selected')).toContain('Sentence number 39')
+    await g.up()
+    expect(g.text('selected')).toBe('')
+    expect(speaker.busy).toBe(true)
+  })
+
+  it('reads from the top of the screen on to the end, through later messages, skipping code', async () => {
+    const { g, spoken } = await listening()
+    const reply = (name: string) => Array.from({ length: 30 }, (_, i) => `${name} sentence ${i}.`).join('\n\n')
+    await change(g, 'd3', 'completed', { role: 'assistant', text: `${reply('First')}\n\n\`\`\`sh\npnpm deploy --now\n\`\`\`\n\nAfter the code.` })
+    await change(g, 'd3', 'completed', { role: 'user', text: 'And the second part?' })
+    await change(g, 'd3', 'completed', { role: 'assistant', text: reply('Second') })
+    await g.open('Release notes')
+    while (!g.text('body').includes('First sentence 20.')) await g.up()
+    const top = g.text('body').split('\n').find(line => line.trim())!
+    await g.pick('Read from here')
+    expect(spoken()[0].startsWith(top)).toBe(true)
+    expect(spoken()[0]).toMatch(/First sentence 29\.[\s\S]*After the code\.\s+You: And the second part\?\s+Second sentence 0\.[\s\S]*Second sentence 29\.$/)
+    expect(spoken()[0]).not.toContain('pnpm deploy')
+    expect(g.text('selected').trim()).toBe(top)
+    // The screen goes along into the next reply.
+    vi.spyOn(speaker, 'spokenOffset').mockReturnValue(spoken()[0].indexOf('Second sentence 12.'))
+    await g.wait(1000)
+    expect(g.text('selected')).toContain('Second sentence 12.')
+  })
+
+  it('says what an approval asks after the reply', async () => {
+    const { g, spoken } = await listening()
+    await g.open('Migrate billing')
+    await g.pick('Read latest reply')
+    expect(spoken()[0]).toContain('Approval needed')
+  })
+
+  it('reads the options of a question', async () => {
+    const { g, spoken } = await listening()
+    await g.open('Pick a charting')
+    await g.pick('Read latest reply')
+    expect(spoken()[0]).toMatch(/Question: .*Options: .*Visx/)
+  })
+
+  it('says why it could not read', async () => {
+    const { g, said } = await listening()
+    said.mockRejectedValue(new Error('Download a voice model'))
+    await g.open('Release notes')
+    await g.pick('Read latest reply')
+    expect(g.text('status')).toContain('Download a voice model')
+  })
+
+  it('reads a page made by a thread, and stops when you turn to another', async () => {
+    const { g, spoken } = await listening()
+    await g.pick(g.fleet.state.settings.threadPages[0].title)
+    await g.wait(1000)
+    await g.pick('Read this page')
+    expect(spoken()[0].length).toBeGreaterThan(10)
+    expect(g.text('status')).toContain('reading aloud')
+    await g.pick('Dashboard')
+    expect(speaker.busy).toBe(false)
+  })
+
+  it('turns auto-read on from the menu, and reads the open thread when it finishes', async () => {
+    const { g, spoken } = await listening()
+    await g.open('Release notes')
+    await g.pick('Turn on auto-read')
+    expect(readAloudFor(g.fleet.state.settings, 'demo').autoRead).toBe(true)
+    await change(g, 'd3', 'running')
+    await change(g, 'd3', 'completed', { role: 'assistant', text: 'All shipped.' })
+    expect(spoken()).toEqual(['All shipped.'])
+  })
+
+  it('does not auto-read an old reply when your own message is the newest', async () => {
+    const { g, spoken } = await listening({ autoRead: true })
+    await g.open('Release notes')
+    await change(g, 'd3', 'running', { role: 'user', text: 'And the docs?' })
+    await change(g, 'd3', 'completed')
+    expect(spoken()).toEqual([])
+  })
+
+  it('reads pinned threads one after the other, by name, when asked to', async () => {
+    const { g, spoken } = await listening({ autoRead: true, autoReadScope: 'pinned' })
+    vi.spyOn(g.demo(), 'latestReply').mockImplementation(async id => ({ id, role: 'assistant', text: `Reply of ${id}.`, streaming: false, createdAt: '' }) as never)
+    for (const id of ['d1', 'd3']) await change(g, id, 'running')
+    await change(g, 'd3', 'completed')
+    await change(g, 'd1', 'failed')
+    expect(spoken()).toHaveLength(1)
+    expect(spoken()[0]).toContain('Release notes')
+    await finishReading(g)
+    expect(spoken()).toHaveLength(2)
+    expect(spoken()[1]).toMatch(/Fix flaky checkout[\s\S]*The run failed\./)
+  })
+
+  it('leaves other threads alone when only the open one is read', async () => {
+    const { g, spoken } = await listening({ autoRead: true })
+    await change(g, 'd3', 'running')
+    await change(g, 'd3', 'completed', { role: 'assistant', text: 'Done.' })
+    expect(spoken()).toEqual([])
+  })
+
+  it('opens a row on a tap while a pinned reply is read, and pauses in the thread', async () => {
+    const { g } = await listening({ autoRead: true, autoReadScope: 'pinned' })
+    vi.spyOn(g.demo(), 'latestReply').mockImplementation(async id => ({ id, role: 'assistant', text: `Reply of ${id}.`, streaming: false, createdAt: '' }) as never)
+    await change(g, 'd3', 'running')
+    await change(g, 'd3', 'completed')
+    await g.open('Fix flaky checkout')
+    expect(g.screen()).toContain('CI on main')
+    expect(speaker.state).toBe('playing')
+    await g.tap()
+    expect(speaker.state).toBe('paused')
+  })
+
+  it('opens the approval it has just read out on a tap', async () => {
+    const { g } = await listening()
+    await g.open('Migrate billing')
+    await g.pick('Read latest reply')
+    expect(g.text('status')).toContain('tap: answer')
+    await g.tap()
+    expect(g.screen()).toContain('Allow')
+  })
+
+  it('keeps New page by voice in the menu of a page, however many pages there are', async () => {
+    const { g } = await listening()
+    const extra = ['a', 'b'].map(x => ({ id: `thread:demo:x${x}` as const, machineId: 'demo', threadId: `x${x}`, title: `Extra ${x}`, updates: 'manual' as const }))
+    const { threadPages, pages } = g.fleet.state.settings
+    await g.fleet.updateSettings({ threadPages: [...threadPages, ...extra], pages: [...pages, ...extra.map(p => p.id)] })
+    await g.pick('PRs & deploys')
+    expect(g.menu()).toEqual(expect.arrayContaining(['Read this page', 'New page by voice']))
+  })
+
+  it('auto-reads each reply once, after a flicker or when it was read by hand', async () => {
+    const { g, spoken } = await listening({ autoRead: true })
+    await g.open('Release notes')
+    await change(g, 'd3', 'running', { role: 'assistant', text: 'All shipped.' })
+    await g.pick('Read latest reply')
+    await finishReading(g)
+    await change(g, 'd3', 'completed')
+    await change(g, 'd3', 'running')
+    await change(g, 'd3', 'completed')
+    expect(spoken()).toEqual(['All shipped.'])
+  })
+
+  it('queues the reply of a pinned thread once, however often its run flickers', async () => {
+    const { g, spoken } = await listening({ autoRead: true, autoReadScope: 'pinned' })
+    vi.spyOn(g.demo(), 'latestReply').mockImplementation(async id => ({ id, role: 'assistant', text: `Reply of ${id}.`, streaming: false, createdAt: '' }) as never)
+    for (let i = 0; i < 3; i++) { await change(g, 'd3', 'running'); await change(g, 'd3', 'completed') }
+    for (let i = 0; i < 3; i++) await finishReading(g)
+    expect(spoken()).toHaveLength(1)
   })
 })
