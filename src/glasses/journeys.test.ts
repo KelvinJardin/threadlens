@@ -696,23 +696,39 @@ describe('review before sending', () => {
     await g.release()
     await g.wait(10_000)
     expect(g.text('status')).toMatch(/review.*tap: send/)
+    expect(g.text('status')).not.toContain('hold: continue')
+    const opens = g.bridge.audioControl.mock.calls.length
+    await g.press()
+    expect(g.bridge.audioControl).toHaveBeenCalledTimes(opens) // the mic stays off
     expect(sent).not.toHaveBeenCalled()
     await g.tap()
     expect(sent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'd3' }), expect.stringContaining('Ship it on Friday'))
   })
 
-  it('discards on a swipe, and goes on recording on a hold', async () => {
+  it('keeps the recording on a swipe, goes on recording on a hold, and discards on a double tap', async () => {
     const { g, sent } = await reviewing()
     await g.press()
     await g.speak()
     await g.release()
+    await g.up()
+    expect(g.text('status')).toMatch(/review.*2x: discard/)
     await g.press()
     expect(g.text('status')).toContain('REC')
     await g.speak()
     await g.release()
-    await g.down()
+    await g.doubleTap()
     expect(g.text('status')).toContain('discarded')
     expect(sent).not.toHaveBeenCalled()
+  })
+
+  it('keeps a notification-paused recording safe from double taps', async () => {
+    const { g } = await reviewing()
+    await g.press()
+    await g.speak()
+    await g.system(T.FOREGROUND_EXIT_EVENT)
+    expect(g.text('status')).toContain('paused')
+    await g.doubleTap()
+    expect(g.text('status')).toContain('paused')
   })
 
   it('needs two taps hands-free, so a stray one sends nothing', async () => {
@@ -732,6 +748,10 @@ describe('review before sending', () => {
     await g.speak()
     await g.wait(g.fleet.state.settings.maxRecordSeconds * 1000)
     expect(g.text('status')).toMatch(/review.*tap: send/)
+    expect(g.text('status')).not.toContain('hold: continue')
+    const opens = g.bridge.audioControl.mock.calls.length
+    await g.press()
+    expect(g.bridge.audioControl).toHaveBeenCalledTimes(opens) // the mic stays off
     expect(sent).not.toHaveBeenCalled()
     await g.tap()
     expect(sent).toHaveBeenCalledOnce()

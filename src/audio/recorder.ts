@@ -42,6 +42,8 @@ export class Recorder {
   }
   /** Nothing captured yet. */
   get empty() { return this.bytes === 0 }
+  /** At the longest length, so it cannot be continued. */
+  get full() { return this.bankedMs >= this.maxMs() || this.bytes >= (this.maxMs() / 1000) * BYTES_PER_SECOND }
   get releasedWhileOpening() { return this.releaseRequested }
 
   /** Starts a new recording, or resumes a paused one. */
