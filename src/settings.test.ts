@@ -73,6 +73,12 @@ describe('settings', () => {
     expect(normalizeSettings({ sendDelay: 7 }).sendDelay).toBe(DEFAULT_SETTINGS.sendDelay)
     expect(normalizeSettings({}).sendDelay).toBe(3)
   })
+
+  it('keeps the longest message when it is one of the choices, otherwise the default', () => {
+    expect(normalizeSettings({ maxRecordSeconds: 600 }).maxRecordSeconds).toBe(600)
+    expect(normalizeSettings({ maxRecordSeconds: 9999 }).maxRecordSeconds).toBe(180)
+    expect(normalizeSettings({}).maxRecordSeconds).toBe(180)
+  })
   it('keeps chosen list fields in display order, drops junk, and allows none', () => {
     expect(normalizeSettings({}).listFields).toEqual(['activity', 'machine'])
     expect(normalizeSettings({ listFields: ['machine', 'reply', 'nope', 'reply'] }).listFields).toEqual(['reply', 'machine'])
