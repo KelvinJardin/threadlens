@@ -11,6 +11,9 @@ const LABELS = {
   suggestion: 'Suggested reply',
   quick: 'Quick replies',
   record: 'Record hands-free',
+  readLatest: 'Read latest reply or page',
+  readHere: 'Read from here',
+  autoRead: 'Auto-read on or off',
   runTask: 'Run now',
   pauseTask: 'Pause or resume',
   updatePage: 'Update this page',
@@ -29,11 +32,11 @@ const pagesBut = (page: MenuKey) => PAGE_KEYS.filter(key => key !== page)
 
 const MENUS = {
   list: { label: 'Thread list', items: ['settle', 'snooze', 'pin', ...pagesBut('page:pinned'), 'newPage'] },
-  thread: { label: 'Open thread', items: ['record', 'stop', 'suggestion', 'quick', 'settle', 'pin'] },
+  thread: { label: 'Open thread', items: ['record', 'stop', 'readLatest', 'readHere', 'autoRead', 'suggestion', 'quick', 'settle', 'pin'] },
   cards: { label: 'Dashboard', items: [...pagesBut('page:dashboard'), 'refresh'] },
   usage: { label: 'Usage', items: [...pagesBut('page:usage'), 'refresh'] },
   tasks: { label: 'Scheduled tasks', items: ['runTask', 'pauseTask', ...pagesBut('page:tasks'), 'refresh'] },
-  tpage: { label: 'Your pages', items: ['record', 'updatePage', ...PAGE_KEYS, 'newPage'] },
+  tpage: { label: 'Your pages', items: ['readLatest', 'record', 'updatePage', ...PAGE_KEYS, 'newPage'] },
 } satisfies Record<string, { label: string; items: MenuKey[] }>
 export type MenuName = keyof typeof MENUS
 export type MenuOrder = Partial<Record<MenuName, MenuKey[]>>

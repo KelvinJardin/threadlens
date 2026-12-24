@@ -12,14 +12,14 @@ describe('menu order', () => {
 
   it('moves an item, in that menu only, and not past the ends', () => {
     const order = moveItem('thread', {}, 'settle', -1)
-    expect(order).toEqual({ thread: ['record', 'stop', 'suggestion', 'settle', 'quick', 'pin'] })
+    expect(order).toEqual({ thread: ['record', 'stop', 'readLatest', 'readHere', 'autoRead', 'suggestion', 'settle', 'quick', 'pin'] })
     expect(moveItem('thread', order, 'settle', 1).thread).toEqual(menuItems('thread', {}))
     expect(moveItem('thread', order, 'record', -1)).toBe(order)
     expect(moveItem('thread', order, 'pin', 1)).toBe(order)
   })
 
   it('puts an item that is new to the app after the one it normally follows', () => {
-    expect(menuItems('thread', { thread: ['pin', 'quick', 'stop', 'settle'] })).toEqual(['record', 'pin', 'quick', 'stop', 'suggestion', 'settle'])
+    expect(menuItems('thread', { thread: ['pin', 'quick', 'stop', 'settle'] })).toEqual(['record', 'pin', 'quick', 'stop', 'readLatest', 'readHere', 'autoRead', 'suggestion', 'settle'])
   })
 
   it('keeps only what it knows from storage', () => {
