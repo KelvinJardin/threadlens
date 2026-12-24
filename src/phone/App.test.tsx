@@ -68,6 +68,24 @@ describe('phone in demo mode', () => {
     await waitFor(() => expect(screen.queryByText('Platform work')).toBeNull())
   })
 
+  it('waits with redrawing while the phone page is hidden', async () => {
+    const fleet = await open()
+    fireEvent.click(screen.getByText('Try the demo'))
+    expect(await screen.findByText('Bump Node to 24')).toBeTruthy()
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    const demo = fleet.machine('demo') as unknown as { threads: Map<string, { shell: object }>; publish(): void; poll(): Promise<void> }
+    demo.threads.get('o1')!.shell = { ...demo.threads.get('o1')!.shell, title: 'Renamed meanwhile' }
+    demo.publish()
+    await demo.poll()
+    await new Promise(resolve => setTimeout(resolve, 250)) // waitFor looks again when the page changes, and it must not
+    expect(fleet.state.others.some(t => t.title === 'Renamed meanwhile')).toBe(true)
+    expect(screen.queryByText('Renamed meanwhile')).toBeNull()
+    hidden.mockReturnValue(false)
+    fireEvent(document, new Event('visibilitychange'))
+    expect(await screen.findByText('Renamed meanwhile')).toBeTruthy()
+    hidden.mockRestore()
+  })
+
   it('persists alert preferences and the open screen after reopening', async () => {
     const fleet = await open()
     fireEvent.click(screen.getByText('Try the demo'))

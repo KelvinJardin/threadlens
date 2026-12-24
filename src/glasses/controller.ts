@@ -27,13 +27,14 @@ import { projectFromWords } from './voiceIntent'
 import {
   age, alignRight, BAR_W, MARK, plainText, chatBar, chatLines, clock, FULL_W, LIST_ROWS, listLayers,
   listHeader, listStart, levelGlyph, markFor, rowsH, rowY, scrollbar, spinner, TEXT_W, THREAD_BODY_ROWS,
-  buildRows, orderThreads, CLOCK_W, formatClock, listDetail, loadedFor, PAGE_SIZE, TITLE_SIDE_W, titleBadge, SEP_KEY, groupKey, type GroupEntry, type ListEntry, type ListRow,
+  buildRows, orderThreads, CLOCK_W, formatClock, listDetail, loadedFor, PAGE_SIZE, TITLE_SIDE_W, titleBadge, SEP_KEY, groupKey, type GroupEntry, type ListEntry, type ListRow, type ThreadOrder,
   approvalView, choiceLayers, choiceStart, DONE_KEY, questionView, type AnswerView, AGENT_MARK,
 } from './screens'
 import { finishedThreads, freshWarnings, type FinishedHow, overBudget, snapshotOf, summarize, threadAlerts, type Alert, type SnapMap } from './alerts'
 import { accountKey, approvalDecisions, askKey, money, pageDots, pageWindow, taskKey, taskLines, todaySpend, usageAccounts, usageLines, type PageLine, type PageMachine } from './pages'
 import { extractSvg, hashText, renderSvgPng, type RenderedImage } from './svgImage'
 import { contentChanged, initialScroll, jumpToBottom, scrollNewer, scrollOlder, swipeStep, visible, type ScrollState } from './scroll'
+import { speed } from './speed'
 import { swipes } from './swipes'
 import { ALL, asks, CARD_ROWS, cardDots, cardIds, cardLines, NEEDS, sideLines, spread } from './cards'
 import { placeSquares, SQUARE_PITCH } from './pixels'
@@ -50,6 +51,8 @@ const NOTICE_MS = 4_500
 /** How long "settled · menu: undo" stays up, and how long Undo settle is offered. */
 const SETTLE_UNDO_MS = 6_000
 const RENDER_MS = 300
+/** This soon after a swipe, another one is likely. */
+const SWIPING_MS = 400
 const LEVEL_SLOTS = 8
 /** Items in the glasses' own menu (tap, then long press). */
 const MENU_CANCEL_SEND = 1
@@ -286,6 +289,8 @@ export class GlassesController {
   private scope: string | null = null
   /** The T3 groups opened in the list, by id. */
   private openGroups = new Set<string>()
+  private swipedAt = -Infinity
+  private renderedAt = -Infinity
   /**
    * The highlighted choice on a page (an account, a task, a thread that needs you). Lists reorder while you
    * look at them or have the menu open, so once drawn it is held by key; moving it lets go of the key.
@@ -372,7 +377,7 @@ export class GlassesController {
     this.fleet.setOpenHandler((machineId, threadId) => this.openFromPhone(machineId, threadId))
     speaker.onChange(() => this.onSpeaker())
     // One clock drives timers, the activity spinner and the record meter. It only redraws what changed.
-    setInterval(() => { this.tick++; this.refreshInsights(); void this.refresh() }, 1000)
+    setInterval(() => { this.tick++; this.refreshInsights(); if (this.screen === 'list' && this.swiping) this.scheduleRender(); else void this.refresh() }, 1000)
     await this.onFleet(this.fleet.state)
   }
 
@@ -388,6 +393,7 @@ export class GlassesController {
     if (!this.page || !state.settings.pages.includes(this.page)) this.page = state.settings.startPage
     this.allPinned = state.threads
     this.allOthers = state.others
+    this.orderCache = null
     if (this.scope && !state.machines.some(m => m.id === this.scope)) this.scope = null
     this.markFirstSeen()
     this.checkAlerts(state)
@@ -407,6 +413,7 @@ export class GlassesController {
       return this.showMessage('Thread Lens', `Can't reach your machine.\n\n${state.machines[0]?.error ?? ''}\nRetrying...`)
     }
     if (this.screen !== 'list') { this.screen = 'list'; this.layout = '' }
+    if (this.swiping) return this.scheduleRender()
     return this.renderList()
   }
 
@@ -426,7 +433,14 @@ export class GlassesController {
   private get pinnedList() { return this.allPinned.filter(this.inScope) }
   private get otherList() { return this.allOthers.filter(this.inScope) }
 
-  private get order() {
+  /** The list in order, worked out once: a redraw asks for it many times. Set to null when what it depends on changes. */
+  private orderCache: { settings: NewThreadSettings; scope: string | null; order: ThreadOrder } | null = null
+  private get order(): ThreadOrder {
+    const { settings } = this.fleet.state
+    if (this.orderCache?.settings !== settings || this.orderCache.scope !== this.scope) this.orderCache = { settings, scope: this.scope, order: this.workOutOrder() }
+    return this.orderCache.order
+  }
+  private workOutOrder() {
     const { groupByProject, threadGroups } = this.fleet.state.settings
     return orderThreads(this.pinnedList, this.otherList, this.unread, { projects: groupByProject, openGroups: threadGroups ? this.openGroups : null })
   }
@@ -452,6 +466,7 @@ export class GlassesController {
     // Called for every piece of a streaming reply; only a change is worth the phone's storage.
     if (this.seen[keyOf(thread)] === thread.updatedAt) return
     this.seen[keyOf(thread)] = thread.updatedAt
+    this.orderCache = null
     void this.store.set(SEEN_KEY, JSON.stringify(this.seen))
   }
 
@@ -487,15 +502,19 @@ export class GlassesController {
       this.latest = null
       const { layout, boxes, menu, images } = frame
       if (layout === this.layout && this.created) {
-        for (const box of boxes) {
+        // The highlight goes first, so it follows a swipe at once. The list under it must match it; the rest
+        // can wait for the next frame if there is one already.
+        const first = boxes.filter(b => b.slot === 'selected' || b.slot === 'body').sort((a, b) => Number(b.slot === 'selected') - Number(a.slot === 'selected'))
+        for (const box of [...first, ...boxes.filter(b => !first.includes(b))]) {
+          if (this.latest && !first.includes(box)) return
           const text = box.text || ' '
           if (this.sent.get(box.slot) === text && this.bright.get(box.slot) === box.brightness) continue
           this.sent.set(box.slot, text)
           this.bright.set(box.slot, box.brightness)
           const [id, name] = C[box.slot]
-          await this.bridge.textContainerUpgrade(new this.sdk.TextContainerUpgrade({
+          await speed.time('text', () => this.bridge.textContainerUpgrade(new this.sdk.TextContainerUpgrade({
             containerID: id, containerName: name, content: text, textColor: box.brightness,
-          })).catch(() => false)
+          }))).catch(() => false)
         }
         return this.sendImages(images)
       }
@@ -534,12 +553,12 @@ export class GlassesController {
       }
       let shown = true
       if (!this.created) {
-        const result = await this.bridge.createStartUpPageContainer(new this.sdk.CreateStartUpPageContainer(page))
+        const result = await speed.time('page', () => this.bridge.createStartUpPageContainer(new this.sdk.CreateStartUpPageContainer(page)))
         // A reloaded WebView already owns a page; replace it instead.
         this.created = result === 0 || await this.bridge.rebuildPageContainer(new this.sdk.RebuildPageContainer(page))
         shown = this.created
         if (!this.created) console.error('[thread-lens] could not create the glasses page', result)
-      } else if (!(await this.bridge.rebuildPageContainer(new this.sdk.RebuildPageContainer(page)))) {
+      } else if (!(await speed.time('page', () => this.bridge.rebuildPageContainer(new this.sdk.RebuildPageContainer(page))))) {
         console.error('[thread-lens] page rebuild rejected', layout)
         shown = false
       }
@@ -585,10 +604,19 @@ export class GlassesController {
 
   private scheduleRender() {
     if (this.renderTimer) return
-    this.renderTimer = setTimeout(() => { this.renderTimer = undefined; void this.refresh() }, RENDER_MS)
+    // The first change after a quiet spell shows at once; the ones that follow are taken together.
+    const wait = Math.max(0, Math.min(RENDER_MS, this.renderedAt + RENDER_MS - Date.now()), this.swiping ? this.swipedAt + SWIPING_MS - Date.now() : 0)
+    this.renderTimer = setTimeout(() => { this.renderTimer = undefined; void this.refresh() }, wait)
+  }
+
+  /** You are going through a list: what you do comes before what the feed brings. */
+  private get swiping() {
+    const since = Date.now() - this.swipedAt
+    return since >= 0 && since < SWIPING_MS
   }
 
   private refresh() {
+    this.renderedAt = Date.now()
     if (this.screen === 'answer') return this.renderAnswer()
     if (this.screen === 'list') return this.renderList()
     if (this.screen === 'thread') return this.renderThread()
@@ -608,11 +636,11 @@ export class GlassesController {
   }
 
   /** Tells each machine which threads the list is showing, so it can follow what they are doing. */
-  private watchVisible() {
+  private watchVisible(rows: ListRow[]) {
     const { listFields } = this.fleet.state.settings
     const wants = { activity: listFields.includes('activity'), reply: listFields.includes('reply') }
     // Keep a little beyond the window so scrolling is instant.
-    const near = new Set(this.rows().slice(Math.max(0, this.listTop - 1), this.listTop + LIST_ROWS + 2).map(r => r.key))
+    const near = new Set(rows.slice(Math.max(0, this.listTop - 1), this.listTop + LIST_ROWS + 2).map(r => r.key))
     const shown = this.threads.filter(t => near.has(keyOf(t)))
     for (const machine of this.fleet.state.machines) {
       const machineObject = this.fleet.machine(machine.id)
@@ -634,34 +662,40 @@ export class GlassesController {
     if (this.page === 'tasks') return this.renderTasks()
     if (this.page && isThreadPage(this.page)) return this.renderThreadPage(this.page)
     this.closePageStream()
-    this.watchVisible()
     const rows = this.rows()
     const cursor = this.cursor(rows)
     this.listTop = listStart(rows.length, cursor, this.listTop)
     // Scrolling up to the first thread under a heading brings the heading with it.
     if (this.listTop === cursor && rows[cursor - 1]?.key === SEP_KEY) this.listTop--
+    // Following a thread costs a download and a connection, so not for the ones a swipe only passes.
+    if (this.swiping) this.scheduleRender()
+    else this.watchVisible(rows)
     const { entries, headings } = this.order
     const bar = scrollbar(entries.length + 1 + headings.size, this.listTop, LIST_ROWS)
     const width = FULL_W - (bar.thumb ? BAR_W + 4 : 0)
     const { dim, bright } = listLayers(rows, cursor, this.listTop, width)
     const machines = this.fleet.state.machines.map(m => ({ label: m.label, connected: m.link === 'live' }))
-    const left = this.scope ? [machines.length > 1 ? this.fleet.machine(this.scope)?.record.label : '', listHeader(this.threads, machines).left].filter(Boolean).join('   ') : listHeader(this.threads, machines).left
+    const summary = listHeader(this.threads, machines).left
+    const left = this.scope ? [machines.length > 1 ? this.fleet.machine(this.scope)?.record.label : '', summary].filter(Boolean).join('   ') : summary
     // The list has no status row: a notice (a discarded voice message, a failed send) or the voice-send
     // state borrows the header so it is not lost here.
     const transient = this.recorder.busy || this.sending || this.hold || this.notice ? this.statusRow(false).text : undefined
     const selected = this.threadAt(rows, cursor)
-    // A group's row keeps the menu of the threads around it: another menu means redrawing the whole page on
-    // each swipe past the row, which is slow.
-    const near = selected ?? this.groupOnRow(rows[cursor].key)?.threads[0]
-    const actions = near && this.machineOf(near)?.canOperateTasks ? [...listActionItems(), ...this.pinMenu(near)] : []
+    // A group's row and `+ New thread` keep the menu of the threads around them: another menu means redrawing
+    // the whole page on each swipe past the row, which is slow.
+    const near = selected ?? this.groupOnRow(rows[cursor].key)?.threads[0] ?? this.threads[0]
+    // The same words for a pinned thread and one that is not, for the same reason.
+    const actions = near && this.machineOf(near)?.canOperateTasks ? [...listActionItems(), ...this.pinMenu(near, 'Pin or unpin')] : []
     const head = this.headerBoxes(left, transient)
-    return this.draw(`list:${bar.thumb ? 'bar' : 'nobar'}:${head.key}`, [
+    const drawn = this.draw(`list:${bar.thumb ? 'bar' : 'nobar'}:${head.key}`, [
       ...head.boxes,
       // Two layers at the same position: the selected row is bright, the rest dim.
       { slot: 'body', x: 0, y: rowY(1), w: width, h: rowsH(LIST_ROWS), text: dim, brightness: 1 },
       { slot: 'selected', x: 0, y: rowY(1), w: width, h: rowsH(LIST_ROWS), text: bright, brightness: BRIGHT },
       ...(bar.thumb ? this.barBoxes(bar, rowY(1), rowsH(LIST_ROWS)) : []),
     ], listMenu(this.alertMenu(), this.undoMenu(), actions, this.pageMenu(), [[MENU_NEW_PAGE, 'New page by voice']]), head.images)
+    if (entries.length) void drawn.then(() => speed.listShown())
+    return drawn
   }
 
   // --- pages -------------------------------------------------------------------------------
@@ -1166,6 +1200,7 @@ export class GlassesController {
   }
 
   private moveCursor(delta: number) {
+    this.swipedAt = Date.now()
     const rows = this.rows()
     let next = Math.max(0, Math.min(rows.length - 1, this.cursor(rows) + delta))
     if (rows[next].key === SEP_KEY) next += Math.sign(delta) // a heading is a label, not a choice
@@ -1194,6 +1229,7 @@ export class GlassesController {
   /** Opens or closes a group's row, which stays highlighted. */
   private toggleGroup(id: string) {
     this.cursorKey = groupKey(id)
+    this.orderCache = null
     if (!this.openGroups.delete(id)) {
       this.openGroups.add(id)
       // Bring its threads into view: near the bottom of the screen they would open out of sight.
@@ -1643,7 +1679,8 @@ export class GlassesController {
     // Threads behind pages are not pinned or listed, so look them up by id.
     const pageThreads = state.settings.threadPages.flatMap(p => { const t = this.fleet.machine(p.machineId)?.thread(p.threadId); return t ? [t] : [] })
     const pageKeys = new Set(pageThreads.map(keyOf))
-    const next = snapshotOf([...state.threads, ...state.others, ...pageThreads], pageKeys)
+    // What this phone remembered from last time is not news, and must not make the first answer look like it.
+    const next = snapshotOf([...state.threads, ...state.others, ...pageThreads].filter(t => this.machineOf(t)?.fresh), pageKeys)
     const changes = threadAlerts(this.lastSnap, next, alerts).filter(a => !this.isWatching(a))
     for (const done of finishedThreads(this.lastSnap, next)) this.autoRead(done, state)
     this.lastSnap = next
@@ -1702,10 +1739,10 @@ export class GlassesController {
    */
   private jumpToAsk(state: FleetState): boolean {
     if (state.phase !== 'ready' || Date.now() > this.jumpUntil) return false
-    if (!state.threads.length && !state.others.length) return false // not loaded yet
+    if (![...state.threads, ...state.others].some(t => this.machineOf(t)?.fresh)) return false // not loaded yet
     if (!state.settings.alerts.openOnAsk || (this.screen !== 'list' && this.screen !== 'status') || this.recorder.busy || this.hold) { this.jumpUntil = 0; return false }
     this.jumpUntil = Math.min(this.jumpUntil, Date.now() + JUMP_WINDOW_MS)
-    const next = this.waitingThreads()[0]
+    const next = this.waitingThreads().find(t => this.machineOf(t)?.fresh)
     if (!next) return false
     this.jumpUntil = 0
     void this.open(next, true)
@@ -1831,12 +1868,12 @@ export class GlassesController {
   }
 
   /** Pin or unpin the open or highlighted thread, so it shows on (or leaves) the Pinned list. */
-  private pinMenu(thread: PinnedThread): Array<[number, string]> {
+  private pinMenu(thread: PinnedThread, label?: string): Array<[number, string]> {
     if (this.recorder.busy || this.hold) return []
     const machine = this.machineOf(thread)
     if (!machine?.canOperateTasks) return []
     const pinned = machine.isPinned(thread.id)
-    return [[MENU_PIN, pinned ? 'Unpin thread' : 'Pin thread']]
+    return [[MENU_PIN, label ?? (pinned ? 'Unpin thread' : 'Pin thread')]]
   }
 
   private async togglePin(thread: PinnedThread) {

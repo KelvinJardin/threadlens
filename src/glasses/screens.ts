@@ -379,6 +379,18 @@ export const AGENT_MARK = '▷'
 export const isFromAgent = (m: Pick<ThreadMessage, 'role' | 'createdBy' | 'senderThreadId'>) =>
   m.role === 'user' && (m.createdBy === 'agent' || Boolean(m.senderThreadId))
 
+/** Wrapped replies. The open thread is drawn every second and on every swipe, and its replies can be long. */
+const wrapped = new WeakMap<ThreadMessage, { text: string; widthPx: number; lines: string[] }>()
+
+function wrapReply(message: ThreadMessage, widthPx: number): string[] {
+  const kept = wrapped.get(message)
+  if (kept?.text === message.text && kept.widthPx === widthPx) return kept.lines
+  const shown = displayText(message)
+  const lines = shown ? wrapWidth(shown, widthPx) : []
+  wrapped.set(message, { text: message.text, widthPx, lines })
+  return lines
+}
+
 export function chatLines(
   messages: ThreadMessage[],
   widthPx = TEXT_W,
@@ -393,8 +405,9 @@ export function chatLines(
   const recent = messages.filter(m => m.role === 'user' || m.role === 'assistant').slice(-limit)
   const youPrefix = '> '
   for (const message of recent) {
-    const text = displayText(message, note)
-    if (!text) continue
+    const reply = message.role === 'user' ? [] : wrapReply(message, widthPx - charWidth('…'))
+    const text = message.role === 'user' ? displayText(message, note) : ''
+    if (!text && !reply.length) continue
     if (gap && lines.length) lines.push('')
     if (isFromAgent(message)) {
       const from = (message.senderThreadId && senderName(message.senderThreadId)) || 'agent'
@@ -403,7 +416,7 @@ export function chatLines(
       // Your own messages take one line: you know what you said, the reply is what matters.
       lines.push(youPrefix + fitWidth(text, widthPx - textWidth(youPrefix)))
     } else {
-      const body = wrapWidth(text, widthPx - charWidth('…'))
+      const body = [...reply]
       if (message.streaming) body[body.length - 1] = `${body.at(-1) ?? ''}…`
       spans?.set(message.id, [lines.length, body.length])
       lines.push(...body)

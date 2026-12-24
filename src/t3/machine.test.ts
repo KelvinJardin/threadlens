@@ -149,6 +149,19 @@ describe('an open thread', () => {
   })
 })
 
+describe('thread lists', () => {
+  it('brings a snoozed thread back when its time comes, without an event', async () => {
+    const { server, machine } = setup()
+    server.threads[0] = shellThread('a', { snoozedUntil: new Date(Date.parse(NOW) + 60_000).toISOString() })
+    machine.start()
+    await settle()
+    expect(machine.pinned().map(t => t.id)).toEqual(['b'])
+    expect(machine.pinned()).toBe(machine.pinned())
+    vi.setSystemTime(Date.parse(NOW) + 61_000)
+    expect(machine.pinned().map(t => t.id)).toEqual(['a', 'b'])
+  })
+})
+
 describe('sending', () => {
   it('steers the thread with text', async () => {
     const { server, machine } = setup()

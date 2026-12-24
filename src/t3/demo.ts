@@ -185,6 +185,7 @@ export class DemoMachine extends Machine {
   }
 
   private publish() {
+    this.fresh = true
     this.shell = fromSnapshot({
       threads: [...this.threads.values()].map(t => t.shell),
       projects: [{ id: 'web', title: 'storefront' }, { id: 'api', title: 'billing-api' }],

@@ -6,7 +6,7 @@ Swipe to move, tap to choose and double tap to go back. Tap and then hold to ope
 
 | Where | What to do |
 | --- | --- |
-| Threads | Highlight a thread and open the menu. **Pin thread** keeps it at the top. **Snooze until tomorrow** hides it until 8 a.m. local time. **Settle** files it away. For six seconds the menu offers **Undo settle**. Hold to jump to the top. |
+| Threads | Highlight a thread and open the menu. **Pin or unpin** keeps it at the top, or stops keeping it there. **Snooze until tomorrow** hides it until 8 a.m. local time. **Settle** files it away. For six seconds the menu offers **Undo settle**. Hold to jump to the top. |
 | Dashboard | Swipe through the cards: what needs you, all machines, then each machine. Tap a machine to see only its threads. Double tap to go back to its card. |
 | Needs you card | If several threads are waiting, tap, then swipe to one. Tap an approval twice to allow it, or use **Allow** and **Deny** in the menu. A question opens its thread. |
 | Usage | Swipe to a provider and tap to list its accounts. Accounts signed in on one machine are named after it. |

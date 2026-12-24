@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { IcGuideChevronSmallDrillIn } from 'even-toolkit/web/icons/svg-icons'
 import { MARK } from '../../glasses/screens'
+import { speed } from '../../glasses/speed'
 import { swipes } from '../../glasses/swipes'
 import { REPO_URL, Section } from '../ui'
 
@@ -62,6 +63,27 @@ function SwipeCheck() {
   )
 }
 
+const ms = (value: number) => (value < 1000 ? `${Math.round(value)} ms` : `${(value / 1000).toFixed(1)} s`)
+
+/** How quickly the glasses draw, measured since the app opened. */
+function SpeedCheck() {
+  const { firstListMs, text, page } = useSyncExternalStore(speed.subscribe, () => speed.report)
+  const kind = ({ count, total, worst }: typeof text) => (count ? `${ms(total / count)} on average, ${ms(worst)} at worst` : 'none yet')
+  const rows = [['Threads shown after opening', firstListMs === null ? 'not yet' : ms(firstListMs)], ['Change some text', kind(text)], ['Draw a whole screen', kind(page)]]
+  return (
+    <Section label="Speed check" note="Measured on your glasses since the app opened. It stays on this phone.">
+      <dl className="m-0 bg-surface py-2">
+        {rows.map(([what, value]) => (
+          <div key={what} className="flex justify-between gap-4 px-4 py-2 text-[15px] tracking-[-0.15px]">
+            <dt>{what}</dt>
+            <dd className="m-0 text-right text-text-dim">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </Section>
+  )
+}
+
 /** The basics, without leaving the app: the Even app closes us when you swipe back from a website. */
 export function HelpTab() {
   return (
@@ -80,6 +102,7 @@ export function HelpTab() {
       </Section>
       <Section label="If something is wrong"><Facts items={PROBLEMS} /></Section>
       <SwipeCheck />
+      <SpeedCheck />
       <Section label="More" note="GitHub opens in place of Thread Lens. Swiping back from it closes the app.">
         <a href={REPO_URL} target="_blank" rel="noreferrer" className="flex items-center justify-between gap-4 bg-surface p-4 text-[15px] tracking-[-0.15px] text-text no-underline">
           Full guide and support on GitHub

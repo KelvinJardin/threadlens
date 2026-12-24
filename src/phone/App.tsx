@@ -53,7 +53,12 @@ function useScreen(): { screen: ScreenId | null; open: (id: ScreenId) => void; b
 }
 
 function useFleet(fleet: Fleet): FleetState {
-  return useSyncExternalStore(listener => fleet.subscribe(listener), () => fleet.state)
+  return useSyncExternalStore(listener => {
+    // With the phone in your pocket nobody sees this page, and drawing it takes time from the glasses.
+    const off = fleet.subscribe(() => { if (!document.hidden) listener() })
+    document.addEventListener('visibilitychange', listener)
+    return () => { off(); document.removeEventListener('visibilitychange', listener) }
+  }, () => fleet.state)
 }
 
 export function App({ fleet }: { fleet: Fleet }) {

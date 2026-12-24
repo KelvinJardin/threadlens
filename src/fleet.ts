@@ -9,6 +9,8 @@ import { DEMO_ID, DEMO_PAGE_THREAD, DemoMachine } from './t3/demo'
 import { Machine, type LinkState, type MachineRecord } from './t3/machine'
 import { parsePairing, permissionsOf, type PairPermissions } from './t3/pairing'
 import { pairRoutes, routeName } from './t3/routes'
+import { packShell, shellCacheKey, unpackShell } from './t3/shellCache'
+import type { ShellState } from './t3/shellStore'
 import { sessionExpired, type Store } from './t3/session'
 import type { PinnedThread } from './t3/types'
 import { NOTIFY_PREFS_STORAGE, WIDGET_KEY_STORAGE } from './bridge/widget'
@@ -57,6 +59,11 @@ export type OpenHandler = (machineId: string, threadId: string) => boolean | Pro
 const MACHINES_KEY = 't3g2.machines'
 const DEFAULT_KEY = 't3g2.defaultMachine'
 const DEMO_KEY = 't3g2.demo'
+/** Stream events closer together than this are taken together. */
+const COALESCE_MS = 150
+/** How soon after a change the list is kept for the next start, and the shortest time between two writes. */
+const CACHE_SOON_MS = 3_000
+const CACHE_EVERY_MS = 30_000
 
 /** Every paired T3 server, merged into one pinned list, plus the defaults for starting new threads. */
 export class Fleet {
@@ -67,6 +74,11 @@ export class Fleet {
   private listeners = new Set<Listener>()
   private openHandler: OpenHandler | null = null
   private flush: ReturnType<typeof setTimeout> | undefined
+  private recomputedAt = -Infinity
+  private cacheTimer: ReturnType<typeof setTimeout> | undefined
+  private cachedAt = -Infinity
+  /** What was last written for each machine: the shell, to skip the work, and its text, to skip the write. */
+  private cached = new Map<string, { shell: ShellState; text: string }>()
 
   constructor(
     private readonly net: Net,
@@ -97,10 +109,13 @@ export class Fleet {
   }
 
   async init() {
-    const settings = await loadSettings(this.store)
+    // Each read is a round trip to the Even app, so they go together.
+    const [settings, savedMachines, defaultMachineId, demo] = await Promise.all([
+      loadSettings(this.store), this.store.get(MACHINES_KEY), this.store.get(DEFAULT_KEY), this.store.get(DEMO_KEY),
+    ])
     void this.syncNotifyPrefs(settings)
     let records: MachineRecord[]
-    try { records = JSON.parse((await this.store.get(MACHINES_KEY)) ?? '[]') } catch { records = [] }
+    try { records = JSON.parse(savedMachines ?? '[]') } catch { records = [] }
     for (const record of records) {
       if (record.alternate && sessionExpired(record.alternate)) delete record.alternate
       if (record.alternate && sessionExpired(record.session)) {
@@ -110,13 +125,12 @@ export class Fleet {
     }
     const expired = records.filter(r => sessionExpired(r.session))
     records = records.filter(r => !sessionExpired(r.session))
-    const defaultMachineId = await this.store.get(DEFAULT_KEY)
+    const remembered = await Promise.all(records.map(r => (r.off ? null : this.store.get(shellCacheKey(r.id)))))
     this.state = { ...this.state, settings, defaultMachineId, notice: expired.length ? `${expired.map(r => r.label).join(', ')}: session expired. Pair again.` : null }
-    for (const record of records) {
+    for (const [i, record] of records.entries()) {
       if (record.off) this.offRecords.set(record.id, record)
-      else this.attach(record)
+      else this.attach(record, unpackShell(remembered[i]))
     }
-    const demo = await this.store.get(DEMO_KEY)
     if (demo) this.attachDemo(demo === 'showcase')
     if (expired.length) await this.persist()
     this.recompute(true)
@@ -153,11 +167,16 @@ export class Fleet {
     return machine ? diagnose(this.net, machine.session) : Promise.resolve([])
   }
 
-  private attach(record: MachineRecord) {
-    this.machines.get(record.id)?.stop()
+  /** `remembered`: its threads as they last were, shown until the server answers. */
+  private attach(record: MachineRecord, remembered: ShellState | null = null) {
+    const previous = this.machines.get(record.id)
+    previous?.stop()
     const machine = new Machine(this.net, record, () => this.recompute(), id => {
       if (this.machines.get(id) === machine) void this.authLost(id)
     }, () => { void this.persist(); this.recompute(true) })
+    // The same machine by another route: keep its threads up meanwhile.
+    const known = previous?.shell ?? remembered
+    if (known) machine.shell = known
     this.machines.set(record.id, machine)
     machine.start()
   }
@@ -247,6 +266,8 @@ export class Fleet {
     this.machines.get(id)?.stop()
     this.machines.delete(id)
     this.offRecords.delete(id)
+    this.cached.delete(id)
+    await this.store.remove(shellCacheKey(id))
     if (this.state.defaultMachineId === id) this.state = { ...this.state, defaultMachineId: this.machines.keys().next().value ?? null }
     await this.persist()
     this.recompute(true)
@@ -382,14 +403,37 @@ export class Fleet {
     else await this.store.remove(DEFAULT_KEY)
   }
 
-  /** Coalesces bursts of stream events so the glasses are not redrawn faster than BLE can follow. */
+  /** Keeps each machine's list for the next start. */
+  private async rememberLists() {
+    this.cacheTimer = undefined
+    this.cachedAt = Date.now()
+    for (const machine of [...this.machines.values()]) {
+      if (!machine.fresh || machine.id === DEMO_ID || this.machines.get(machine.id) !== machine) continue
+      const { shell } = machine
+      const last = this.cached.get(machine.id)
+      if (last?.shell === shell) continue
+      const text = packShell(shell)
+      this.cached.set(machine.id, { shell, text })
+      if (last?.text !== text) await this.store.set(shellCacheKey(machine.id), text)
+    }
+  }
+
+  /**
+   * Takes bursts of stream events together so the glasses are not redrawn faster than BLE can follow. The
+   * first event after a quiet spell does not wait.
+   */
   private recompute(immediate = false) {
     const run = () => {
       this.flush = undefined
+      this.recomputedAt = Date.now()
+      this.cacheTimer ??= setTimeout(() => void this.rememberLists(), Math.max(CACHE_SOON_MS, this.cachedAt + CACHE_EVERY_MS - Date.now()))
       const machines = [...this.machines.values()]
       const threads = askingFirst(machines.flatMap(m => m.pinned()))
       const pageThreads = new Set(this.state.settings.threadPages.map(p => p.id))
-      const others = machines.flatMap(m => m.others()).filter(t => !pageThreads.has(threadPageId(t.machineId, t.id))).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+      let others = machines.flatMap(m => m.others())
+      if (pageThreads.size) others = others.filter(t => !pageThreads.has(threadPageId(t.machineId, t.id)))
+      // One machine's list is in order already.
+      if (machines.length > 1) others = others.map(t => ({ t, at: Date.parse(t.updatedAt) })).sort((a, b) => b.at - a.at).map(x => x.t)
       this.state = {
         ...this.state,
         phase: this.state.phase === 'loading' && !immediate ? 'loading' : machines.length || this.offRecords.size ? 'ready' : 'unpaired',
@@ -408,6 +452,6 @@ export class Fleet {
       for (const listener of this.listeners) listener(this.state)
     }
     if (immediate) { clearTimeout(this.flush); run(); return }
-    this.flush ??= setTimeout(run, 150)
+    this.flush ??= setTimeout(run, Math.max(0, Math.min(COALESCE_MS, this.recomputedAt + COALESCE_MS - Date.now())))
   }
 }

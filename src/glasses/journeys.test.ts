@@ -6,6 +6,9 @@ import { NOW, shellThread, speech, t3Server } from '../../test/t3Server'
 import { speaker } from '../audio/speaker'
 import { Fleet } from '../fleet'
 import type { Net } from '../net'
+import { packShell, shellCacheKey } from '../t3/shellCache'
+import { fromSnapshot } from '../t3/shellStore'
+import type { ThreadShell } from '../t3/types'
 import { DEFAULT_SETTINGS, type NewThreadSettings, type ReadAloudSettings } from '../settings'
 import { GlassesController } from './controller'
 
@@ -19,9 +22,10 @@ interface TextBox { containerName?: string; content?: string }
 interface PageDraw { textObject?: TextBox[]; menuObject?: { menuItems?: Array<{ itemID?: number; itemName?: string }> } }
 
 /** `server`: a paired T3 server to use instead of the demo. */
-async function glasses({ server, demo = !server, settings = {} as Partial<NewThreadSettings> }: { server?: ReturnType<typeof t3Server>; demo?: boolean; settings?: Partial<NewThreadSettings> } = {}) {
+async function glasses({ server, demo = !server, settings = {} as Partial<NewThreadSettings>, remembered }: { server?: ReturnType<typeof t3Server>; /** The list this phone kept from last time. */ remembered?: ThreadShell[]; demo?: boolean; settings?: Partial<NewThreadSettings> } = {}) {
   const data = new Map<string, string>()
   if (server) data.set('t3g2.machines', JSON.stringify([{ id: 'box', label: 'Box', session: server.session }]))
+  if (remembered) data.set(shellCacheKey('box'), packShell(fromSnapshot({ threads: remembered, projects: [] })))
   const store = { get: async (k: string) => data.get(k) ?? null, set: async (k: string, v: string) => void data.set(k, v), remove: async (k: string) => void data.delete(k) }
   const fetch = vi.fn(async () => { throw new Error('The demo must not use the network') })
   const fleet = new Fleet(server?.net ?? { fetch, WebSocket, inEven: false } as unknown as Net, store, 'test')
@@ -71,6 +75,8 @@ async function glasses({ server, demo = !server, settings = {} as Partial<NewThr
     tap: () => send({ textEvent: {} }),
     doubleTap: () => send({ sysEvent: { eventType: T.DOUBLE_CLICK_EVENT } }),
     event: send,
+    /** An event without waiting for what it does. */
+    now: (event: unknown) => handler(event as EvenHubEvent),
     down: () => send({ textEvent: { eventType: T.SCROLL_BOTTOM_EVENT } }),
     up: () => send({ textEvent: { eventType: T.SCROLL_TOP_EVENT } }),
     /** One swipe reported several times, 60 ms apart. */
@@ -189,7 +195,7 @@ describe('getting around', () => {
     demo.publish()
     await g.wait(1000)
     await g.choose('Platform work')
-    await g.pick('Pin thread')
+    await g.pick('Pin or unpin')
     expect(g.screen()).toContain('Highlight a thread first')
     await g.wait(4000)
     await g.tap()
@@ -365,7 +371,7 @@ describe('menus', () => {
   it('lead with what the screen is for, and leave out the page already showing', async () => {
     const g = await glasses()
     await g.choose('Release notes')
-    expect(g.menu()).toEqual(['Settle', 'Snooze until tomorrow', 'Unpin thread', 'Dashboard', 'Usage', 'Scheduled tasks', 'PRs & deploys', 'New page by voice'])
+    expect(g.menu()).toEqual(['Settle', 'Snooze until tomorrow', 'Pin or unpin', 'Dashboard', 'Usage', 'Scheduled tasks', 'PRs & deploys', 'New page by voice'])
     await g.pick('Dashboard')
     expect(g.menu().at(-1)).toBe('Refresh')
     expect(g.menu()).not.toContain('Dashboard')
@@ -716,10 +722,10 @@ describe('thread menu', () => {
   it('pins and unpins from the list, without opening the thread', async () => {
     const g = await glasses()
     await g.choose('Release notes')
-    await g.pick('Unpin thread')
+    await g.pick('Pin or unpin')
     expect(g.demo().isPinned('d3')).toBe(false)
     expect(g.text('selected')).toContain('Release notes')
-    await g.pick('Pin thread')
+    await g.pick('Pin or unpin')
     expect(g.demo().isPinned('d3')).toBe(true)
   })
 
@@ -1447,5 +1453,90 @@ describe('threads that wait on you', () => {
     await g.wait(1000)
     await g.tap()
     expect(respond).toHaveBeenCalledOnce()
+  })
+})
+
+describe('speed', () => {
+  const SHELL = 'orchestration.subscribeShell'
+  const THREAD = 'orchestration.subscribeThread'
+  const askFirst = { alerts: { ...DEFAULT_SETTINGS.alerts, openOnAsk: true, finished: true, needsYou: true } }
+
+  it('shows the threads from last time at once, and does not take them for news', async () => {
+    const server = t3Server()
+    server.state.offline = true
+    const g = await glasses({
+      server, settings: askFirst,
+      remembered: [shellThread('a', { title: 'Was running', status: 'running' }), shellThread('b', { title: 'Was asking', pendingRuntimeRequest: {} })],
+    })
+    expect(g.screen()).toContain('Was running')
+    // Still the list: what waited on you last time may not any more.
+    expect(g.screen()).toContain('Was asking')
+    expect(g.text('selected')).toContain('New thread')
+    server.state.offline = false
+    server.threads.splice(0, 2, shellThread('a', { title: 'Was running' }))
+    await g.wait(12_000)
+    expect(g.screen()).toContain('○ Was running')
+    expect(g.screen()).not.toContain('Was asking')
+    expect(g.screen()).not.toContain('finished')
+  })
+
+  it('follows a running thread when the swiping stops, not each one it passes', async () => {
+    const server = t3Server()
+    server.threads.splice(0, 2, ...Array.from({ length: 30 }, (_, i) => shellThread(`t${String(i).padStart(2, '0')}`, { status: 'running' })))
+    const g = await glasses({ server })
+    await g.wait(1000)
+    const opened = () => server.fetch.mock.calls.filter(([url]) => /threads\/.*bounded/.test(url)).length
+    const before = opened()
+    for (let i = 0; i < 14; i++) {
+      g.now({ textEvent: { eventType: T.SCROLL_BOTTOM_EVENT } })
+      await g.wait(250)
+    }
+    expect(g.text('selected')).toContain('Thread t13')
+    expect(opened()).toBe(before)
+    await g.wait(1000)
+    expect(opened()).toBeGreaterThan(before)
+  })
+
+  it('shows a new thread at once, then takes a burst of changes together', async () => {
+    const server = t3Server()
+    const g = await glasses({ server })
+    await g.wait(2000)
+    const draw = vi.spyOn(g.bridge, 'textContainerUpgrade')
+    server.push(SHELL, { kind: 'thread.updated', location: 'active', thread: shellThread('0', { title: 'Brand new' }) })
+    await g.wait(20)
+    expect(g.screen()).toContain('Brand new')
+    draw.mockClear()
+    for (let i = 0; i < 10; i++) {
+      server.push(SHELL, { kind: 'thread.updated', location: 'active', thread: shellThread('0', { title: `Brand new ${i}` }) })
+      await g.wait(10)
+    }
+    await g.wait(300)
+    expect(g.screen()).toContain('Brand new 9')
+    expect(draw.mock.calls.length).toBeLessThanOrEqual(2)
+  })
+
+  it('swipes from New thread through pinned and other threads without redrawing the page', async () => {
+    const server = t3Server()
+    server.threads.push(...['c', 'd'].map(id => shellThread(id, { pinnedAt: null })))
+    const g = await glasses({ server })
+    await g.wait(2000)
+    const redraw = vi.spyOn(g.bridge, 'rebuildPageContainer')
+    await g.choose('Thread d')
+    expect(redraw).not.toHaveBeenCalled()
+  })
+
+  it('leaves the list alone while a reply arrives that it does not show', async () => {
+    const server = t3Server()
+    server.threads.splice(0, 2, shellThread('a', { status: 'running' }))
+    server.bodies.a = { snapshotSequence: 5, projection: { messages: [], visibleTurnItems: [] } }
+    const g = await glasses({ server })
+    await g.wait(2000)
+    const changed = vi.fn()
+    g.fleet.subscribe(changed)
+    for (let i = 0; i < 10; i++) {
+      server.push(THREAD, { kind: 'event', sequence: 6 + i, event: { type: 'message.updated', payload: { id: 'm', role: 'assistant', text: 'word '.repeat(i + 1), streaming: true, createdAt: NOW } } })
+      await g.wait(100)
+    }
+    expect(changed.mock.calls.length).toBeLessThanOrEqual(1)
   })
 })

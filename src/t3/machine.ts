@@ -27,7 +27,7 @@ import {
   unsettleThread as unsettleThreadCommand,
   visitThread as visitThreadCommand,
 } from './threadActions'
-import type { PinnedThread, ThreadMessage, ThreadStatus } from './types'
+import type { PinnedThread, ThreadMessage, ThreadShell, ThreadStatus } from './types'
 import { fetchShell } from './http'
 import { fromSnapshot as shellFromSnapshot } from './shellStore'
 
@@ -64,6 +64,14 @@ interface Watched {
   stream: OpenThread | null
 }
 
+function glanceOf(live: ThreadLive): Glance
+function glanceOf(live: ThreadLive | null): Glance | undefined
+function glanceOf(live: ThreadLive | null): Glance | undefined {
+  if (!live) return undefined
+  const reply = live.messages.findLast(m => m.role === 'assistant' && m.text.trim())
+  return { step: currentStep(live)?.label ?? null, reply: reply?.text ?? null, request: live.requests[0] ?? null }
+}
+
 const FALLBACK_POLL_MS = 10_000
 const THREAD_FALLBACK_POLL_MS = 4_000
 const STREAM_GRACE_MS = 8_000
@@ -77,6 +85,8 @@ export class Machine {
   link: LinkState = 'connecting'
   shell: ShellState = emptyShell()
   error: string | null = null
+  /** The server has said what its threads are. Until then `shell` may be what this phone remembered. */
+  fresh = false
   private stream: StreamHandle | null = null
   private fallback: ReturnType<typeof setInterval> | undefined
   private lastLive = 0
@@ -120,6 +130,7 @@ export class Machine {
         if (item.kind === 'snapshot' && item.snapshot && this.firstSnapshot) {
           this.firstSnapshot = false
           this.shell = shellFromSnapshot(item.snapshot)
+          this.fresh = true
         } else this.shell = applyShellItem(this.shell, item)
         this.error = null
         this.onChange()
@@ -200,6 +211,7 @@ export class Machine {
       const snapshot = await fetchShell(this.net, session)
       if (this.stopped || session !== this.session) return
       this.shell = shellFromSnapshot(snapshot)
+      this.fresh = true
       this.error = null
     } catch (error) {
       if (this.stopped || session !== this.session) return
@@ -209,14 +221,40 @@ export class Machine {
     this.onChange()
   }
 
-  pinned(): PinnedThread[] {
-    const snapshot = { threads: [...this.shell.threads.values()], projects: [...this.shell.projects.values()] }
-    const projects = new Map(snapshot.projects.map(p => [p.id, p.title]))
-    return snapshot.threads
-      .filter(t => isGlassesThread(t))
-      .sort(pinOrder)
-      .map(t => toPinned(t, projects, { id: this.id, label: this.record.label }))
+  /** The lists below, worked out once per change to the shell: every redraw and every stream event asks for them. */
+  private lists: { shell: ShellState; label: string; until: number; pinned: PinnedThread[]; others: PinnedThread[] } | null = null
+  private converted: { projects: ShellState['projects']; label: string; titles: Map<string, string>; threads: WeakMap<ThreadShell, PinnedThread> } | null = null
+
+  /** One thread as the lists show it. Kept per thread, as most do not change between two events. */
+  private convert(t: ThreadShell): PinnedThread {
+    const { projects } = this.shell
+    const { label } = this.record
+    if (this.converted?.projects !== projects || this.converted.label !== label) {
+      this.converted = { projects, label, titles: new Map([...projects.values()].map(p => [p.id, p.title])), threads: new WeakMap() }
+    }
+    let thread = this.converted.threads.get(t)
+    if (!thread) this.converted.threads.set(t, thread = toPinned(t, this.converted.titles, { id: this.id, label }))
+    return thread
   }
+
+  private split() {
+    const now = Date.now()
+    const { shell } = this
+    const { label } = this.record
+    // A snooze ends on the clock, without an event.
+    if (this.lists?.shell === shell && this.lists.label === label && now < this.lists.until) return this.lists
+    const all = [...shell.threads.values()]
+    const wakes = all.map(t => Date.parse(t.snoozedUntil ?? '')).filter(at => at > now)
+    const changed = new Map(all.map(t => [t, Date.parse(t.updatedAt)]))
+    this.lists = {
+      shell, label, until: wakes.reduce((a, b) => Math.min(a, b), Infinity),
+      pinned: all.filter(t => isGlassesThread(t, now)).sort(pinOrder).map(t => this.convert(t)),
+      others: all.filter(t => isOtherThread(t, now)).sort((a, b) => changed.get(b)! - changed.get(a)! || a.id.localeCompare(b.id)).map(t => this.convert(t)),
+    }
+    return this.lists
+  }
+
+  pinned(): PinnedThread[] { return this.split().pinned }
 
   /**
    * Keeps a light view of the threads the list is showing. A running thread is followed live (for its
@@ -236,7 +274,13 @@ export class Machine {
       const entry = w
       // Working or waiting on you: follow it live, so the step and the open request stay current.
       if (wants.activity && (isBusy(t.status) || t.needsInput)) {
-        entry.stream ??= this.openThread(t.id, live => { entry.live = live; this.onChange() })
+        entry.stream ??= this.openThread(t.id, live => {
+          // A reply arrives in many small pieces; most change nothing the list shows.
+          const before = glanceOf(entry.live)
+          entry.live = live
+          const after = glanceOf(live)
+          if (!before || before.step !== after.step || before.request !== after.request || (wants.reply && before.reply !== after.reply)) this.onChange()
+        })
       } else {
         entry.stream?.close()
         entry.stream = null
@@ -251,10 +295,7 @@ export class Machine {
   }
 
   glance(threadId: string): Glance | undefined {
-    const live = this.watched.get(threadId)?.live
-    if (!live) return undefined
-    const reply = live.messages.findLast(m => m.role === 'assistant' && m.text.trim())
-    return { step: currentStep(live)?.label ?? null, reply: reply?.text ?? null, request: live.requests[0] ?? null }
+    return glanceOf(this.watched.get(threadId)?.live ?? null)
   }
 
   /**
@@ -300,20 +341,12 @@ export class Machine {
   }
 
   /** Open threads that are not pinned, most recently changed first. */
-  others(): PinnedThread[] {
-    const projects = new Map([...this.shell.projects.values()].map(p => [p.id, p.title]))
-    return [...this.shell.threads.values()]
-      .filter(t => isOtherThread(t))
-      .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt) || a.id.localeCompare(b.id))
-      .map(t => toPinned(t, projects, { id: this.id, label: this.record.label }))
-  }
+  others(): PinnedThread[] { return this.split().others }
 
   /** Any thread this server knows, pinned or not (used right after starting a new one). */
   thread(id: string): PinnedThread | undefined {
     const t = this.shell.threads.get(id)
-    if (!t) return undefined
-    const projects = new Map([...this.shell.projects.values()].map(p => [p.id, p.title]))
-    return toPinned(t, projects, { id: this.id, label: this.record.label })
+    return t && this.convert(t)
   }
 
   projects() {
