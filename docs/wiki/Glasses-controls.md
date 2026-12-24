@@ -31,7 +31,7 @@ On the phone, turn on **Display → Group by project**. Threads that need you co
 
 ## Open a T3 group
 
-Threads you grouped in T3 share one row. Tap it to show its threads; double tap inside the group to close it. To list every thread on its own, turn off **Display → Show T3 groups** on the phone.
+Threads you grouped in T3 share one row. Tap it to show its threads; double tap inside the group to close it. Highlight the group’s row and choose **Settle** or **Snooze until tomorrow** to do it to the whole group. To list every thread on its own, turn off **Display → Show T3 groups** on the phone.
 
 ## Send T3’s suggestion
 

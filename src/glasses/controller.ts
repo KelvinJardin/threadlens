@@ -249,8 +249,8 @@ export class GlassesController {
   private cancelledAt = 0
   private notice = ''
   private noticeTimer: ReturnType<typeof setTimeout> | undefined
-  /** A thread settled from the glasses, undoable while the notice is up. */
-  private undoSettle: { machineId: string; threadId: string; until: number } | null = null
+  /** What was just settled from the glasses, a thread or a group's, undoable while the notice is up. */
+  private undoSettle: { threads: PinnedThread[]; until: number } | null = null
   private renderTimer: ReturnType<typeof setTimeout> | undefined
   private seen: Record<string, string> = {}
   /** False only while the glasses say they are off your head. A gesture proves otherwise: wear detection can be off. */
@@ -1756,53 +1756,67 @@ export class GlassesController {
     return this.undoSettle && Date.now() < this.undoSettle.until ? [undoItem()] : []
   }
 
+  /** What Settle and Snooze apply to: the thread above, or every thread in the group whose row is highlighted. */
+  private actionThreads(): PinnedThread[] {
+    const thread = this.actionThread()
+    if (thread) return [thread]
+    if (this.screen !== 'list') return []
+    const rows = this.rows()
+    return this.groupOnRow(rows[this.cursor(rows)].key)?.threads ?? []
+  }
+
   /**
-   * Files a thread away and, from the thread screen, drops back to the list. The menu offers Undo
-   * settle for as long as the notice shows.
+   * Does something to each thread and returns those it worked for. T3 refuses to settle one that is running
+   * or waiting on you, which must not hold up the rest of its group. If none worked, it says why.
    */
-  private async settleThread(thread: PinnedThread) {
-    const machine = this.machineOf(thread)
-    if (!machine) return
-    try {
-      await machine.settleThread(thread.id)
-    } catch (error) {
-      return this.showNotice(error, 6000)
-    }
-    this.undoSettle = { machineId: thread.machineId, threadId: thread.id, until: Date.now() + SETTLE_UNDO_MS }
-    if (this.screen === 'thread' && this.current && keyOf(this.current) === keyOf(thread)) {
-      this.stopReadingFrom(`thread:${keyOf(thread)}`)
+  private async forEachThread(threads: PinnedThread[], act: (machine: Machine, threadId: string) => Promise<unknown>): Promise<PinnedThread[]> {
+    const results = await Promise.allSettled(threads.map(async t => {
+      const machine = this.machineOf(t)
+      if (!machine) throw new Error('That machine is no longer available.')
+      await act(machine, t.id)
+    }))
+    const done = threads.filter((_, i) => results[i].status === 'fulfilled')
+    if (!done.length) await this.showNotice((results[0] as PromiseRejectedResult).reason, 6000)
+    return done
+  }
+
+  /** "settled", "settled 3 threads" or "settled 2 of 3 threads". */
+  private tally(verb: string, done: number, of: number): string {
+    if (of === 1) return verb
+    return `${verb} ${done === of ? '' : `${done} of `}${of} threads`
+  }
+
+  /**
+   * Files threads away and, from the thread screen, drops back to the list. The menu offers Undo settle
+   * for as long as the notice shows.
+   */
+  private async settleThreads(threads: PinnedThread[]) {
+    const done = await this.forEachThread(threads, (machine, id) => machine.settleThread(id))
+    if (!done.length) return
+    this.undoSettle = { threads: done, until: Date.now() + SETTLE_UNDO_MS }
+    if (this.screen === 'thread' && this.current && keyOf(this.current) === keyOf(done[0])) {
+      this.stopReadingFrom(`thread:${keyOf(done[0])}`)
       this.closeThreadStream()
       this.current = null
       this.screen = 'list'
     }
-    await this.showNotice('settled · menu: undo', SETTLE_UNDO_MS)
+    await this.showNotice(`${this.tally('settled', done.length, threads.length)} · menu: undo`, SETTLE_UNDO_MS)
   }
 
   private async undoSettleAction() {
     const undo = this.undoSettle
     if (!undo || Date.now() >= undo.until) return
     this.undoSettle = null
-    const machine = this.fleet.machine(undo.machineId)
-    if (!machine) return
-    try {
-      await machine.unsettleThread(undo.threadId)
-      await this.showNotice('unsettled · back in the list', 3000)
-    } catch (error) {
-      await this.showNotice(error, 6000)
-    }
+    const done = await this.forEachThread(undo.threads, (machine, id) => machine.unsettleThread(id))
+    if (done.length) await this.showNotice(`${this.tally('unsettled', done.length, undo.threads.length)} · back in the list`, 3000)
   }
 
-  private async snoozeThread(thread: PinnedThread) {
-    const machine = this.machineOf(thread)
-    if (!machine) return
+  private async snoozeThreads(threads: PinnedThread[]) {
     const until = snoozeUntilTomorrow(new Date())
-    try {
-      await machine.snoozeThread(thread.id, until)
-    } catch (error) {
-      return this.showNotice(error, 6000)
-    }
+    const done = await this.forEachThread(threads, (machine, id) => machine.snoozeThread(id, until))
+    if (!done.length) return
     const at = new Date(until)
-    await this.showNotice(`snoozed · until ${at.getHours()}:${String(at.getMinutes()).padStart(2, '0')}`, 4000)
+    await this.showNotice(`${this.tally('snoozed', done.length, threads.length)} · until ${at.getHours()}:${String(at.getMinutes()).padStart(2, '0')}`, 4000)
   }
 
   private async stopThread(thread: PinnedThread) {
@@ -2436,14 +2450,14 @@ export class GlassesController {
         if (reply) void this.sendQuick(reply)
       } else if (item >= MENU_SUGGEST && item < MENU_SUGGEST + SUGGEST_IDS) {
         void this.sendSuggestion(item)
-      } else if (this.screen === 'list' && [MENU_SETTLE, MENU_SNOOZE, MENU_PIN].includes(item) && !this.actionThread()) {
+      } else if (this.screen === 'list' && ([MENU_SETTLE, MENU_SNOOZE].includes(item) ? !this.actionThreads().length : item === MENU_PIN && !this.actionThread())) {
         void this.showNotice('Highlight a thread first.', 3000)
       } else if (item === MENU_SETTLE) {
-        const thread = this.actionThread()
-        if (thread) void this.settleThread(thread)
+        const threads = this.actionThreads()
+        if (threads.length) void this.settleThreads(threads)
       } else if (item === MENU_SNOOZE) {
-        const thread = this.actionThread()
-        if (thread) void this.snoozeThread(thread)
+        const threads = this.actionThreads()
+        if (threads.length) void this.snoozeThreads(threads)
       } else if (item === MENU_PIN) {
         const thread = this.actionThread()
         if (thread) void this.togglePin(thread)

@@ -180,7 +180,7 @@ describe('getting around', () => {
     expect(g.text('selected')).toContain('New thread')
   })
 
-  it('passes a group row without redrawing the whole page, and its menu changes no thread', async () => {
+  it('passes a group row without redrawing the whole page, and Pin on it changes no thread', async () => {
     const g = await glasses()
     const demo = g.demo() as unknown as { threads: Map<string, { shell: object }>; publish(): void }
     const group = { id: 'g', name: 'Platform work' }
@@ -189,7 +189,7 @@ describe('getting around', () => {
     demo.publish()
     await g.wait(1000)
     await g.choose('Platform work')
-    await g.pick('Settle')
+    await g.pick('Pin thread')
     expect(g.screen()).toContain('Highlight a thread first')
     await g.wait(4000)
     await g.tap()
@@ -199,6 +199,48 @@ describe('getting around', () => {
     await g.up()
     expect(g.text('selected')).toContain('Platform work')
     expect(redraw).not.toHaveBeenCalled()
+  })
+
+  it('settles or snoozes a whole group from its row, open or closed, and undoes the settle', async () => {
+    const g = await glasses()
+    const demo = g.demo() as unknown as { threads: Map<string, { shell: object }>; publish(): void }
+    for (const id of ['o1', 'o2']) demo.threads.get(id)!.shell = { ...demo.threads.get(id)!.shell, group: { id: 'g', name: 'Platform work' } }
+    demo.publish()
+    await g.wait(1000)
+    const listed = () => g.fleet.state.others.filter(t => t.group).map(t => t.id).sort()
+    await g.choose('Platform work')
+    await g.pick('Settle')
+    expect(g.screen()).toContain('settled 2 threads · menu: undo')
+    expect(listed()).toEqual([])
+    await g.pick('Undo settle')
+    expect(g.screen()).toContain('unsettled 2 threads · back in the list')
+    expect(listed()).toEqual(['o1', 'o2'])
+    await g.wait(4000)
+
+    // Open, with the highlight on a thread, it is that thread alone; back on the group's row, all of them.
+    await g.choose('Platform work')
+    await g.tap()
+    await g.down()
+    const settle = vi.spyOn(g.demo(), 'settleThread').mockRejectedValue(new Error('is still running'))
+    await g.pick('Settle')
+    expect(settle).toHaveBeenCalledOnce()
+    expect(g.screen()).toContain('is still running')
+    await g.wait(7000)
+    await g.up()
+    expect(g.text('selected')).toContain('Platform work')
+    // One that cannot be settled stays, and does not hold up the others.
+    settle.mockRestore()
+    vi.spyOn(g.demo(), 'settleThread').mockRejectedValueOnce(new Error('is still running'))
+    await g.pick('Settle')
+    expect(g.screen()).toContain('settled 1 of 2 threads · menu: undo')
+    expect(listed()).toHaveLength(1)
+    await g.pick('Undo settle')
+    await g.wait(4000)
+
+    await g.choose('Platform work')
+    await g.pick('Snooze until tomorrow')
+    expect(g.screen()).toContain('snoozed 2 threads · until 8:00')
+    expect(listed()).toEqual([])
   })
 
   it('opens a T3 group from its row, goes into a thread and back, and closes it on a double tap', async () => {
