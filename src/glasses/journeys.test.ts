@@ -680,6 +680,27 @@ describe('talking', () => {
   })
 })
 
+describe('naming a project', () => {
+  /** Holds, says `words` and lets go. */
+  async function say(g: Awaited<ReturnType<typeof glasses>>, words: string | null) {
+    vi.spyOn(g.demo(), 'transcribe').mockResolvedValue(words)
+    await g.press()
+    await g.speak()
+    await g.release()
+  }
+
+  it('starts a new thread in the project named first, leaving the chosen project as it was', async () => {
+    const g = await glasses({ settings: { sendDelay: 0, projectId: 'web' } })
+    const launch = vi.spyOn(g.demo(), 'launch')
+    await g.tap()
+    await say(g, 'In billing API, add an invoice export')
+    expect(launch.mock.calls[0][0]).toMatchObject({ settings: { projectId: 'api' }, title: 'add an invoice export' })
+    expect(launch.mock.calls[0][0].text).not.toContain('In billing')
+    expect(g.text('status')).toContain('new thread in billing-api')
+    expect(g.fleet.state.settings.projectId).toBe('web')
+  })
+})
+
 describe('the suggested reply', () => {
   /** Changes what T3 suggests for the open thread. */
   const suggest = async (g: Awaited<ReturnType<typeof glasses>>, text: string) => {

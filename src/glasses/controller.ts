@@ -22,6 +22,7 @@ import { isBusy } from '../t3/pinned'
 import { offered, type Suggestion } from '../t3/suggestion'
 import type { PinnedThread, ThreadMessage } from '../t3/types'
 import { clipWidth, fitWidth, SAFETY_PX, textWidth, wrapWidth } from './font'
+import { projectFromWords } from './voiceIntent'
 import {
   age, alignRight, BAR_W, MARK, plainText, chatBar, chatLines, clock, FULL_W, LIST_ROWS, listLayers,
   listHeader, listStart, levelGlyph, markFor, rowsH, rowY, scrollbar, spinner, TEXT_W, THREAD_BODY_ROWS,
@@ -2133,7 +2134,15 @@ export class GlassesController {
     const machine = target.machineId ? this.fleet.machine(target.machineId) : undefined
     if (!machine) throw new Error('No T3 machine paired.')
     // Only what was captured when the recording stopped: the phone may have changed project or machine since.
-    const { forPage, updates, settings, project } = target
+    const { forPage, updates } = target
+    let { settings, project } = target
+    // "In web app, add dark mode": the project comes from the words, for this thread only.
+    const named = 'text' in voice && !forPage ? projectFromWords(voice.text, machine.projects()) : null
+    if (named) {
+      settings = { ...settings, projectId: named.project.id }
+      project = named.project.title
+      voice = { text: named.rest }
+    }
     const stamp = new Date().toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
     // Words name the thread. A recording cannot: its text is our transcription prompt, so it keeps the time.
     const words = 'text' in voice ? voice.text.replace(/\s+/g, ' ').trim() : ''
@@ -2162,12 +2171,14 @@ export class GlassesController {
       return this.switchPage(id)
     }
     this.sending = false
-    if (!stillComposing()) return this.showNotice(`● started: ${title}`, 3000)
+    const where = named ? ` in ${project}` : ''
+    if (!stillComposing()) return this.showNotice(clipWidth(`● started${where}: ${title}`, FULL_W), 3000)
     // The new thread may not be in the feed yet; open it from what we know and let the stream fill in.
     await this.open(machine.thread(threadId) ?? {
       machineId: machine.id, machineLabel: machine.record.label, id: threadId, title, project,
       status: 'starting', needsInput: false, updatedAt: new Date().toISOString(), runStartedAt: new Date().toISOString(),
     })
+    if (named) await this.showNotice(clipWidth(`● new thread in ${project}`, FULL_W), 3000)
   }
 
   /** Keeps what was said; the user can continue, send, or discard. */
