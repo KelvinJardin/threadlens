@@ -43,6 +43,86 @@ export interface NewThreadSettings {
   dashboardActions: boolean
   /** Show limits that belong to one model (like "Weekly · Fable") on the Usage page, dashboard and in warnings. */
   perModelLimits: boolean
+  /**
+   * Replies read aloud on the phone (and so its Bluetooth headphones), made by the T3 server. This is
+   * the setup for machines that have none of their own in `readAloudByMachine`.
+   */
+  readAloud: ReadAloudSettings
+  /** Each machine's own read-aloud setup, by machine id: machines have their own voices and keys. */
+  readAloudByMachine: Record<string, ReadAloudSettings>
+  /** The machine whose read-aloud setup the Voice tab shows; empty for the default machine. */
+  readAloudMachine: string
+  /**
+   * Each machine's own defaults for new threads, by machine id: projects and models belong to a machine.
+   * The top-level project, model and permissions are for machines without their own.
+   */
+  newThreadByMachine: Record<string, NewThreadDefaults>
+}
+
+/** What a new thread on one machine starts with. */
+export type NewThreadDefaults = Pick<NewThreadSettings, 'projectId' | 'instanceId' | 'model' | 'runtimeMode'>
+
+/** The settings a new thread on this machine starts with: its own defaults, or the shared ones. */
+export function newThreadFor(settings: NewThreadSettings, machineId: string | undefined): NewThreadSettings {
+  const own = machineId ? settings.newThreadByMachine[machineId] : undefined
+  return own ? { ...settings, ...own } : settings
+}
+
+export type ReadAloudProvider = 'local' | 'xai' | 'openrouter' | 'elevenlabs'
+
+export interface ReadAloudSettings {
+  /** Off by default: nothing about reading aloud shows until it is turned on. */
+  enabled: boolean
+  provider: ReadAloudProvider
+  /** Empty means the server's default (for local, the first downloaded model). */
+  model: string
+  /** Empty means the model's first voice. */
+  voice: string
+  speed: number
+  /** Say "code skipped" instead of reading code blocks. */
+  skipCode: boolean
+  /** Read each new reply aloud once its thread finishes. */
+  autoRead: boolean
+  /** Which threads auto-read listens to. */
+  autoReadScope: AutoReadScope
+}
+
+/** `open`: the thread or page on the glasses. `pinned`: that, and every pinned thread and page. */
+export type AutoReadScope = 'open' | 'pinned'
+
+export const AUTO_READ_SCOPES: Array<{ value: AutoReadScope; label: string }> = [
+  { value: 'open', label: 'The thread on the glasses' },
+  { value: 'pinned', label: 'Every pinned thread and page' },
+]
+
+export const READ_ALOUD_PROVIDERS: Array<{ value: ReadAloudProvider; label: string }> = [
+  { value: 'local', label: 'Local model (on the T3 machine)' },
+  { value: 'openrouter', label: 'OpenRouter' },
+  { value: 'elevenlabs', label: 'ElevenLabs' },
+  { value: 'xai', label: 'Grok TTS' },
+]
+export const READ_ALOUD_SPEEDS = [0.75, 1, 1.25, 1.5]
+export const DEFAULT_READ_ALOUD: ReadAloudSettings = { enabled: false, provider: 'local', model: '', voice: '', speed: 1, skipCode: true, autoRead: false, autoReadScope: 'open' }
+
+/** A machine's read-aloud setup: its own, or the shared one until it has its own. */
+export function readAloudFor(settings: Pick<NewThreadSettings, 'readAloud' | 'readAloudByMachine'>, machineId: string | undefined): ReadAloudSettings {
+  return (machineId && settings.readAloudByMachine[machineId]) || settings.readAloud
+}
+
+function normalizeReadAloud(raw: unknown): ReadAloudSettings {
+  const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const d = DEFAULT_READ_ALOUD
+  return {
+    // An early test build had an 'off' provider instead of this switch.
+    enabled: typeof o.enabled === 'boolean' ? o.enabled && o.provider !== 'off' : d.enabled,
+    provider: READ_ALOUD_PROVIDERS.some(p => p.value === o.provider) ? (o.provider as ReadAloudProvider) : d.provider,
+    model: typeof o.model === 'string' ? o.model.slice(0, 160) : d.model,
+    voice: typeof o.voice === 'string' ? o.voice.slice(0, 160) : d.voice,
+    speed: READ_ALOUD_SPEEDS.includes(o.speed as number) ? (o.speed as number) : d.speed,
+    skipCode: typeof o.skipCode === 'boolean' ? o.skipCode : d.skipCode,
+    autoRead: typeof o.autoRead === 'boolean' ? o.autoRead : d.autoRead,
+    autoReadScope: AUTO_READ_SCOPES.some(a => a.value === o.autoReadScope) ? (o.autoReadScope as AutoReadScope) : d.autoReadScope,
+  }
 }
 
 /** Short alerts across the glasses header. Each is optional. */
@@ -220,6 +300,10 @@ export const DEFAULT_SETTINGS: NewThreadSettings = {
   quickReplies: DEFAULT_QUICK_REPLIES,
   dashboardActions: true,
   perModelLimits: true,
+  readAloud: DEFAULT_READ_ALOUD,
+  readAloudByMachine: {},
+  readAloudMachine: '',
+  newThreadByMachine: {},
 }
 
 const KEY = 't3g2.settings'
@@ -252,6 +336,23 @@ export function normalizeSettings(raw: unknown): NewThreadSettings {
     quickReplies: normalizeQuickReplies(o.quickReplies),
     dashboardActions: typeof o.dashboardActions === 'boolean' ? o.dashboardActions : true,
     perModelLimits: typeof o.perModelLimits === 'boolean' ? o.perModelLimits : true,
+    readAloud: normalizeReadAloud(o.readAloud),
+    readAloudByMachine: Object.fromEntries(Object.entries(o.readAloudByMachine && typeof o.readAloudByMachine === 'object' ? o.readAloudByMachine : {})
+      .slice(0, 20).map(([id, r]) => [id.slice(0, 200), normalizeReadAloud(r)])),
+    // Saved by 1.1.4 inside readAloud.
+    readAloudMachine: typeof o.readAloudMachine === 'string' ? o.readAloudMachine.slice(0, 200)
+      : typeof (o.readAloud as { machineId?: unknown } | undefined)?.machineId === 'string' ? (o.readAloud as { machineId: string }).machineId.slice(0, 200) : '',
+    newThreadByMachine: Object.fromEntries(Object.entries(o.newThreadByMachine && typeof o.newThreadByMachine === 'object' ? o.newThreadByMachine : {})
+      .slice(0, 20).map(([id, raw]) => {
+        const n = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+        const own: NewThreadDefaults = {
+          projectId: text(n.projectId, DEFAULT_SETTINGS.projectId) || DEFAULT_SETTINGS.projectId,
+          instanceId: text(n.instanceId, ''),
+          model: text(n.model, ''),
+          runtimeMode: isRuntime(n.runtimeMode) ? n.runtimeMode : DEFAULT_SETTINGS.runtimeMode,
+        }
+        return [id.slice(0, 200), own]
+      })),
   }
 }
 
