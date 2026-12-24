@@ -96,6 +96,20 @@ export function readTimings(net: Net, session: Session, token: string, after: nu
   return call<SpeechTimings>(net, session, 'local', '/api/voice/synthesis/timings', { method: 'POST', body: JSON.stringify({ token, after }) })
 }
 
+/** Every word's timing, read from the start. No words when they could not all be had. */
+export async function allTimings(read: (after: number) => Promise<SpeechTimings>): Promise<{ words: SpokenWord[]; duration?: number }> {
+  const words: SpokenWord[] = []
+  try {
+    for (;;) {
+      const next = await read(words.length)
+      words.push(...next.words)
+      if (next.done) return { words, duration: next.durationSeconds }
+    }
+  } catch {
+    return { words: [] }
+  }
+}
+
 /** Starts speech and returns the URL of its MP3 stream and its token. Resolves once the first audio exists. */
 export async function startSpeech(net: Net, session: Session, provider: SynthesisProvider, text: string, choice: SpeechChoice): Promise<{ url: string; token: string }> {
   const payload = { text: text.slice(0, MAX_SPEECH_TEXT), model: choice.model, voice: choice.voice, speed: choice.speed, language: 'auto' }

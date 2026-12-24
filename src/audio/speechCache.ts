@@ -106,12 +106,12 @@ function startsAt(kept: string, key: string): number | null {
   return JSON.stringify(whole) === JSON.stringify(part) ? text.length - rest.length : null
 }
 
-/** A finished speech's audio. Null when there is none to be had any more. */
-export type AudioFetch = () => Promise<Blob | null>
+/** A speech's audio and timings, once they are all there. Null when they are not to be had. */
+export type WholeSpeech = () => Promise<Pick<CachedSpeech, 'audio' | 'words' | 'duration'> | null>
 
 /**
  * Keeps the audio of replies already read, for an hour, so reading one again plays the copy on the
- * phone and is not made again. A reply is saved once it has played to the end.
+ * phone and is not made again. A reply is saved once all its audio has come.
  */
 export class SpeechCache {
   /** Bumped by `clear`, so a save already under way is not kept after it. */
@@ -166,12 +166,14 @@ export class SpeechCache {
     return null
   }
 
-  /** Saves a speech that played to the end. Fails quietly: a missed save only means a new request later. */
-  async save(key: string, fetchAudio: AudioFetch, { model, voice, rate, words, duration }: MadeWith & Pick<CachedSpeech, 'words' | 'duration'>): Promise<boolean> {
+  /** Saves a speech once `whole` has it, unless the cache is cleared in the meantime. Fails quietly: a missed save only means a new request later. */
+  async save(key: string, whole: WholeSpeech, { model, voice, rate }: MadeWith): Promise<boolean> {
     const cleared = this.cleared
     try {
-      const audio = await fetchAudio()
-      if (cleared !== this.cleared || !audio || !audio.size || audio.size > MAX_BYTES) return false
+      const speech = await whole()
+      if (cleared !== this.cleared || !speech) return false
+      const { audio, words, duration } = speech
+      if (!audio.size || audio.size > MAX_BYTES) return false
       await this.store.put({ key, at: this.now(), audio, size: audio.size, model, voice, rate, words, duration })
       await this.prune()
       return true

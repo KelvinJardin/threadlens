@@ -76,24 +76,23 @@ describe('oneDownload', () => {
     expect(media.buffer.got).toEqual([1, 0xff])
     media.buffer.taken()
     expect(media.buffer.got).toEqual([1, 0xff, 3])
-    expect(download.audio()).toBeNull()
     xhr.onload()
     expect(media.end).toEqual([])
     media.buffer.taken()
     expect(media.end).toEqual(['complete'])
-    const audio = download.audio()!
+    const audio = (await download.whole)!
     expect(audio.type).toBe('audio/mpeg')
     expect(audio.size).toBe(3)
   })
 
-  it('a stream that breaks off, or is gone, fails the player and keeps nothing', () => {
+  it('a stream that breaks off, or is gone, fails the player and keeps nothing', async () => {
     const cut = start()
     cut.media.open()
     cut.xhr.arrive(1)
     cut.xhr.onerror()
     cut.media.buffer.taken()
     expect(cut.media.end).toEqual(['network'])
-    expect(cut.download.audio()).toBeNull()
+    expect(await cut.download.whole).toBeNull()
 
     const gone = start()
     gone.media.open()
@@ -101,7 +100,7 @@ describe('oneDownload', () => {
     gone.xhr.arrive(1)
     gone.xhr.onload()
     expect(gone.media.end).toEqual(['network'])
-    expect(gone.download.audio()).toBeNull()
+    expect(await gone.download.whole).toBeNull()
   })
 
   it('waits when the player is full, and goes on once there is room', () => {
@@ -115,14 +114,25 @@ describe('oneDownload', () => {
     expect(media.buffer.got).toEqual([1])
   })
 
-  it('stopped: ends the download and frees the URL, once', () => {
+  it('no longer played: frees the URL once, and the rest still comes', async () => {
     const { download, media, xhr } = start()
+    xhr.arrive(1)
     download.release()
     download.release()
     media.open()
-    xhr.arrive(1)
-    expect(xhr.abort).toHaveBeenCalledOnce()
+    xhr.arrive(2)
+    xhr.onload()
     expect(URL.revokeObjectURL).toHaveBeenCalledOnce()
     expect(media.buffer.got).toEqual([])
+    expect(xhr.abort).not.toHaveBeenCalled()
+    expect((await download.whole)?.size).toBe(2)
+  })
+
+  it('aborted: the download ends and nothing is kept', async () => {
+    const { download, xhr } = start()
+    xhr.arrive(1)
+    download.abort()
+    expect(xhr.abort).toHaveBeenCalledOnce()
+    expect(await download.whole).toBeNull()
   })
 })

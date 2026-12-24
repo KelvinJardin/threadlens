@@ -493,7 +493,7 @@ describe('reading aloud', () => {
     vi.unstubAllGlobals()
   })
 
-  it('keeps what was played without downloading it again, where the phone can play it as it arrives', async () => {
+  it('keeps a reply as it downloads, also when it is stopped, where the phone can play it as it arrives', async () => {
     const { machine } = speaking()
     const sent: string[] = []
     vi.stubGlobal('MediaSource', class extends EventTarget { static isTypeSupported() { return true } })
@@ -504,9 +504,8 @@ describe('reading aloud', () => {
       send() { sent.push(this.url); this.onload() }
     })
     const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:live')
-    const audio = await machine.speech('Once', on)
-    expect(audio.url).toBe('blob:live')
-    audio.onEnded!([], 1)
+    // Stopped at once, never played to the end.
+    ;(await machine.speech('Once', on)).release!()
     await settle()
     expect(sent).toHaveLength(1)
     await machine.speech('Once', on)
