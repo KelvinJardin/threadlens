@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ListItem } from 'even-toolkit/web/list-item'
 import type { Fleet, FleetState } from '../../fleet'
-import { byGroup, byProject, isAsking, NO_PROJECT } from '../../t3/pinned'
+import { byGroup, byProject, coordinatorOf, isAsking, NO_PROJECT } from '../../t3/pinned'
 import type { PinnedThread } from '../../t3/types'
 import { Section, ThreadRow, useTick, type Toast } from '../ui'
 
@@ -49,7 +49,11 @@ export function ThreadsTab({ fleet, state, onToast }: { fleet: Fleet; state: Fle
   }
   const { groups, rest } = state.settings.threadGroups ? byGroup(state.others) : { groups: [], rest: state.others }
   const grouped = [...groups.filter(g => g.threads.some(isAsking)), ...groups.filter(g => !g.threads.some(isAsking))]
-    .map(g => ({ title: g.name, threads: [...g.threads.filter(isAsking), ...g.threads.filter(t => !isAsking(t))] }))
+    .map(g => {
+      const lead = coordinatorOf(g.threads)
+      const team = g.threads.filter(t => t !== lead)
+      return { title: g.name, threads: [...(lead ? [lead] : []), ...team.filter(isAsking), ...team.filter(t => !isAsking(t))] }
+    })
   const needYou = rest.filter(isAsking)
   const others = state.settings.groupByProject && state.others.length
     ? [

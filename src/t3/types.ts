@@ -24,6 +24,8 @@ export interface ThreadShell {
   lineage: { relationshipToParent?: string | null }
   /** The T3 group the thread is in. The same id is the same group in every project and on every machine. */
   group?: ThreadGroup | null
+  /** Who started it: you, or an agent in another thread. */
+  createdBy?: 'user' | 'agent' | 'system' | string
 }
 
 export interface ThreadGroup {
@@ -70,4 +72,8 @@ export interface PinnedThread {
   runStartedAt: string | null
   /** Its group in T3, if it is in one. */
   group?: ThreadGroup
+  /** When it was started, for a thread in a group. */
+  createdAt?: string
+  /** An agent in another thread started it. */
+  byAgent?: boolean
 }

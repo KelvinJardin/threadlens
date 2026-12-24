@@ -57,11 +57,13 @@ describe('phone in demo mode', () => {
     fireEvent.click(screen.getByText('Try the demo'))
     expect(await screen.findByText('Other threads')).toBeTruthy()
     const demo = fleet.machine('demo') as unknown as { threads: Map<string, { shell: object }>; publish(): void; poll(): Promise<void> }
-    for (const id of ['o1', 'o2']) demo.threads.get(id)!.shell = { ...demo.threads.get(id)!.shell, group: { id: 'g', name: 'Platform work' } }
+    for (const id of ['o1', 'o2']) demo.threads.get(id)!.shell = { ...demo.threads.get(id)!.shell, createdBy: id === 'o2' ? 'user' : 'agent', group: { id: 'g', name: 'Platform work' } }
     demo.publish()
     await demo.poll()
     expect(await screen.findByText('Platform work')).toBeTruthy()
-    expect(screen.getByText('Bump Node to 24')).toBeTruthy()
+    // The thread that runs the group comes first.
+    const lead = screen.getByText('Bump Node to 24')
+    expect(lead.compareDocumentPosition(screen.getByText(/^Spike/)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     await fleet.updateSettings({ threadGroups: false })
     await waitFor(() => expect(screen.queryByText('Platform work')).toBeNull())
   })
