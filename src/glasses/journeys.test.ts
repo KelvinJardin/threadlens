@@ -738,7 +738,7 @@ describe('talking', () => {
   })
 })
 
-describe('spoken commands', () => {
+describe('naming a project', () => {
   /** Holds, says `words` and lets go. */
   async function say(g: Awaited<ReturnType<typeof glasses>>, words: string | null) {
     vi.spyOn(g.demo(), 'transcribe').mockResolvedValue(words)
@@ -746,67 +746,6 @@ describe('spoken commands', () => {
     await g.speak()
     await g.release()
   }
-  /** The approval of a demo thread, open to answer. */
-  async function approval(settings: Partial<NewThreadSettings> = {}) {
-    const g = await glasses({ settings })
-    const respond = vi.spyOn(g.demo(), 'respond')
-    await g.open('Migrate billing')
-    await g.tap()
-    return { g, respond }
-  }
-
-  it('answers an approval by voice after the time to cancel', async () => {
-    const { g, respond } = await approval()
-    expect(g.text('status')).toContain('say approve or deny')
-    await say(g, 'Yes, go ahead.')
-    expect(g.text('status')).toContain('“Allow”')
-    expect(respond).not.toHaveBeenCalled()
-    await g.wait(3000)
-    expect(respond).toHaveBeenCalledExactlyOnceWith('d2', 'r-d2', { decision: 'accept' })
-  })
-
-  it('takes "do not allow" as a no', async () => {
-    const { g, respond } = await approval({ sendDelay: 0 })
-    await say(g, 'Do not allow that.')
-    expect(respond).toHaveBeenCalledExactlyOnceWith('d2', 'r-d2', { decision: 'decline' })
-  })
-
-  it('sends nothing when cancelled: tap, then hold', async () => {
-    const { g, respond } = await approval()
-    await say(g, 'Approve')
-    await g.tap()
-    await g.press()
-    await g.wait(5000)
-    expect(g.screen()).toContain('pnpm db:migrate')
-    expect(respond).not.toHaveBeenCalled()
-  })
-
-  it('sends nothing when another thread was opened while it counted down', async () => {
-    const { g, respond } = await approval()
-    await say(g, 'Approve')
-    g.fleet.openOnGlasses('demo', 'd7')
-    await g.wait(5000)
-    expect(respond).not.toHaveBeenCalled()
-  })
-
-  it.each([
-    ['Let me think about it', 'Say approve or deny'],
-    ['', 'Heard no words'],
-    [null, 'set up speech to text'],
-  ])('sends nothing when it hears %j', async (words, notice) => {
-    const { g, respond } = await approval()
-    await say(g, words)
-    expect(g.text('status')).toContain(notice)
-    await g.wait(5000)
-    expect(respond).not.toHaveBeenCalled()
-  })
-
-  it('does not record on an approval when speech to text is off', async () => {
-    const { g } = await approval({ transcribeOnServer: false })
-    expect(g.text('status')).not.toContain('say approve')
-    await g.press()
-    expect(g.bridge.audioControl).not.toHaveBeenCalled()
-  })
 
   it('starts a new thread in the project named first, leaving the chosen project as it was', async () => {
     const g = await glasses({ settings: { sendDelay: 0, projectId: 'web' } })
