@@ -83,6 +83,8 @@ const INSIGHT_TTL: Record<keyof Insights, number> = { host: 15_000, limits: 60_0
 
 /** How long a kept reply waits to hear whether its voice is still the one in use, before it plays anyway. */
 const VOICE_CHECK_MS = 2000
+/** How long T3 gets to answer before reading aloud says it cannot be reached. */
+const ANSWER_MS = 10_000
 
 /** One paired T3 server: its live thread feed, plus everything we ask of it. */
 export class Machine {
@@ -559,7 +561,8 @@ export class Machine {
     const key = speechKey({ origin: this.session.origin, provider, model, voice, speed, text })
     const kept = await cache.lookup(key, () => this.voiceNow(settings))
     if (kept) return kept
-    const choice = chooseSpeech(await this.speechCatalog(provider), settings)
+    // Asked anew each time: without a connection a request can wait for ever, so this one says if there is one.
+    const choice = chooseSpeech(await this.answered(this.speechCatalog(provider, true)), settings)
     const { url, token } = await this.guard(() => startSpeech(this.net, this.session, provider, text, choice))
     const download = oneDownload(url)
     return {
@@ -571,6 +574,15 @@ export class Machine {
       onEnded: (words, duration) => { void cache.save(key, async () => download?.audio() ?? this.fetchAudio(url), { model: choice.model, voice: choice.voice, rate: choice.rate, words, duration }) },
       release: download?.release,
     }
+  }
+
+  /** `request`, or an error when T3 does not answer it in time. */
+  private answered<T>(request: Promise<T>): Promise<T> {
+    let timer: ReturnType<typeof setTimeout>
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Cannot reach T3, and this is not kept on the phone.')), ANSWER_MS)
+    })
+    return Promise.race([request, late]).finally(() => clearTimeout(timer))
   }
 
   /** The model and voice the server would use now; null when it does not say so soon, such as offline. */

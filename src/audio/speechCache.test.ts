@@ -43,6 +43,20 @@ describe('SpeechCache', () => {
     }
   })
 
+  it('reading from further on plays the end of the reply kept whole', async () => {
+    const cache = new SpeechCache(new MemoryStore())
+    await cache.save(key('hello world'), mp3, { ...none, words, duration: 0.9 })
+    const kept = await cache.lookup(key('world'))
+    expect(kept?.from).toBe(0.5)
+    expect(await kept!.timings!(0)).toEqual({ words: [{ start: 0, end: 5, startSeconds: 0.5, endSeconds: 0.9 }], done: true, durationSeconds: 0.9 })
+    expect((await cache.lookup(key('hello world')))?.from).toBeUndefined()
+    // Not the end of it, another speed, or no timings to find the place with.
+    expect(await cache.lookup(key('hello'))).toBeNull()
+    expect(await cache.lookup(key('world', 2))).toBeNull()
+    await cache.save(key('one two'), mp3, none)
+    expect(await cache.lookup(key('two'))).toBeNull()
+  })
+
   it('removes audio over an hour old', async () => {
     let now = 0
     const store = new MemoryStore()

@@ -79,6 +79,16 @@ describe('Speaker and kept audio', () => {
   })
 })
 
+describe('Speaker start', () => {
+  it('starts part way in when the audio holds more than was asked for', async () => {
+    const s = new Speaker()
+    await s.speak('reply', 'world', async () => ({ url: 'blob:kept', rate: 1, from: 4 }))
+    const audio = (s as unknown as { audio: FakeAudio }).audio
+    audio.dispatchEvent(new Event('loadedmetadata'))
+    expect(audio.currentTime).toBe(4)
+  })
+})
+
 describe('Speaker rate', () => {
   it('is set again when a source resets it, with one listener however many replies are read', async () => {
     const listen = vi.spyOn(FakeAudio.prototype, 'addEventListener')

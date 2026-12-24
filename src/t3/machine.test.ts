@@ -522,6 +522,14 @@ describe('reading aloud', () => {
     vi.unstubAllGlobals()
   })
 
+  it('says so when T3 does not answer and nothing is kept', async () => {
+    const { server, machine } = setup()
+    server.fetch.mockReturnValue(new Promise(() => {}))
+    const reading = expect(machine.speech('Never kept', on)).rejects.toThrow('Cannot reach T3')
+    await settle(10_000)
+    await reading
+  })
+
   it('plays a kept reply when the server does not answer in time', async () => {
     const { server, machine } = setup()
     vi.spyOn(machine, 'speechCatalog').mockResolvedValueOnce(catalog).mockReturnValue(new Promise(() => {}))
