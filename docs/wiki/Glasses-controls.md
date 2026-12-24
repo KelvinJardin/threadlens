@@ -19,9 +19,9 @@ Swipe to move, tap to choose and double tap to go back. Tap and then hold to ope
 
 ## Change your mind before sending
 
-To confirm every message, turn on **Voice → Review before sending** on the phone: letting go stops the recording, a tap sends it, a swipe discards it and a hold adds more. With **Read replies aloud** on too, swipe to hear the message before you send it, and double tap to discard it.
+To confirm every message, turn on **Voice → Review before sending** on the phone: letting go stops the recording, a tap sends it, a double tap discards it and a hold adds more. Swipes still scroll the thread. With **Read replies aloud** on too, swipe to hear the message before you send it.
 
-While the agent is still working, the review also offers a queue. A tap adds your message to what the agent is doing now. Swipe up to hold it until the agent finishes, and swipe down to hear it (or to discard it, with reading aloud off). **Queue recording** in the menu does the same.
+While the agent is still working, the review also offers a queue. A tap adds your message to what the agent is doing now. Swipe up to hold it until the agent finishes, and swipe down to hear it (with reading aloud on). **Queue recording** in the menu does the same.
 
 Release the touchpad to start the countdown. Swipe to send immediately. Tap to pause, then hold to discard or swipe to send. A paused message expires after a minute. The menu also offers **Cancel voice send**. A zero-second delay skips the countdown.
 

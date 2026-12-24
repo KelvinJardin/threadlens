@@ -1418,8 +1418,12 @@ export class GlassesController {
       return { text: `${at}tap: send · swipe: hear · ${this.finished ? '2x: discard' : 'hold: continue'}`, brightness: BRIGHT }
     }
     if (this.recorder.paused) {
-      const how = this.queueOffered ? 'tap: send · down: discard · up: queue' : this.reviews ? 'tap: send · swipe: discard · hold: continue' : 'hold: continue · tap: send · swipe: discard'
-      return { text: `□ ${this.reviews ? 'review' : 'paused'} ${clock(this.recorder.elapsedMs)}   ${how}`, brightness: BRIGHT }
+      const how = this.queueOffered
+        ? 'tap: send · 2x: discard · up: queue'
+        : this.finished
+          ? (this.recorder.full ? 'tap: send · 2x: discard' : 'tap: send · 2x: discard · hold: continue')
+          : (this.recorder.full ? 'tap: send · swipe: discard' : 'hold: continue · tap: send · swipe: discard')
+      return { text: `□ ${this.finished ? 'review' : 'paused'} ${clock(this.recorder.elapsedMs)}   ${how}`, brightness: BRIGHT }
     }
     if (this.recorder.recording) {
       const next = this.reviews ? (this.latched ? 'tap: stop and review' : 'release to review') : this.latched ? 'tap: send · double tap: pause' : 'release to send'
@@ -2222,6 +2226,7 @@ export class GlassesController {
     const onPage = this.screen === 'list' && this.page !== null && isThreadPage(this.page)
     if ((this.screen !== 'thread' && this.screen !== 'compose' && this.screen !== 'answer' && !onPage) || this.sending) return
     if (this.recorder.busy && !this.recorder.paused) return
+    if (this.recorder.full) return // at the longest message: there is nothing to add
     const resuming = this.recorder.paused
     this.queueOffered = false
     this.stopHearing()
@@ -2271,6 +2276,7 @@ export class GlassesController {
     this.stopHearing()
     const { reviewed } = this
     this.reviewed = null
+    this.finished = false
     const recording = await this.recorder.release()
     if (!recording) return this.refresh()
     // Nothing is uploaded unless it is audible speech.
@@ -2473,6 +2479,7 @@ export class GlassesController {
     // Let go while the mic was still opening: startRecording comes back here once it has.
     if (!this.recorder.recording && !this.recorder.paused) return void await this.recorder.release()
     if (this.recorder.empty) return this.cancelRecording(AUDIO_PROBLEM_TEXT.short)
+    this.latched = false
     this.finished = true
     await this.pauseRecording()
   }
@@ -2553,6 +2560,7 @@ export class GlassesController {
     this.queueOffered = false
     this.stopHearing()
     this.reviewed = null
+    this.finished = false
     await this.recorder.cancel()
     if (reason) await this.showNotice(reason, 2500)
     else await this.refresh()
@@ -2689,13 +2697,13 @@ export class GlassesController {
 
     if (any(T.DOUBLE_CLICK_EVENT)) {
       // Double taps while talking are usually dismissing notifications. Pause on the first; while
-      // paused, ignore them so the recording survives a stack of notifications.
+      // paused, ignore them so the recording survives a stack of notifications — unless you finished it for review.
       if (this.recorder.recording || (this.recorder.busy && !this.recorder.paused)) void this.pauseRecording()
       else if (this.recorder.paused) {
         // Leaves a finished recording, so the usual menu is back. One paused by a double tap or a
         // notification stays: more double taps are likely for more notifications.
-        if (!this.canHear || Date.now() - this.coveredAt < COVERED_MS) return
-        if (this.hearing || this.hearNote) this.stopHearing()
+        if (Date.now() - this.coveredAt < COVERED_MS) return
+        if (this.hearing || this.hearNote || speaker.busy) { this.stopHearing(); speaker.stop() }
         else if (this.finished) void this.cancelRecording('Recording discarded.')
         void this.refresh()
       }
@@ -2729,11 +2737,16 @@ export class GlassesController {
     }
 
     if (this.recorder.paused) {
-      if (any(T.CLICK_EVENT)) void this.stopAndSend()
-      else if (way === 'up' && this.queueOffered) { if (!repeat) void this.stopAndSend(true) }
-      else if (way && this.canHear) { if (!repeat) void this.hearRecording() }
-      else if (way) void this.cancelRecording('Recording discarded.')
-      return
+      if (any(T.CLICK_EVENT)) { void this.stopAndSend(); return }
+      if (way === 'up' && this.queueOffered) { if (!repeat) void this.stopAndSend(true); return }
+      if (way && this.canHear) { if (!repeat) void this.hearRecording(); return }
+      // In review, a swipe never discards: in a thread (or on a page) it scrolls so you can read back while you think.
+      if (this.finished) {
+        if (!way || (this.screen !== 'thread' && !(this.screen === 'list' && this.page && isThreadPage(this.page)))) return
+      } else {
+        if (way) void this.cancelRecording('Recording discarded.')
+        return
+      }
     }
 
     // A hands-free recording: tap sends, or stops it for review. Swipes are ignored so a stray one cannot lose it.
