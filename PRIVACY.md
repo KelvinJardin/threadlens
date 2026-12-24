@@ -19,6 +19,10 @@ Only the T3 Code servers you pair it with, at the addresses you enter or approve
 
 When recording finishes, transcription on your paired T3 server can start during the countdown. Cancelling stops delivery to the thread. It cannot retract audio already submitted for transcription. Empty, very short or silent recordings are discarded on the device and never uploaded. The T3 server turns it into text with its own local speech model, and the text is sent to your thread; if it cannot, the recording is attached to the thread as a WAV file and the agent transcribes it on that machine. This app does not transcribe audio itself or send it anywhere else. In demo mode nothing is uploaded at all.
 
+## Reading replies aloud
+
+This is off until you turn it on. When a reply is read, its text goes to your paired T3 server, which returns the audio. With a local voice model it stays on that machine. If you choose a cloud voice (Grok, OpenRouter or ElevenLabs), your T3 server sends the text to that provider with the key you saved in T3. The app never contacts the provider or sees the key.
+
 ## Dashboard widget and glasses pop-ups
 
 Only builds you make yourself with your own widget bridge have these. The Even Realities app on your phone polls your bridge directly for the widget and for pop-ups about once a minute, and delivers pop-ups to the glasses over Bluetooth — pop-up text does not pass through Even's servers. Each widget request sends the widget key, your pop-up choices, daily budget and time zone, and an ID that Even assigns to your phone. Your bridge stores that ID with your choices and the IDs of the pop-ups it already showed, so it knows where a pop-up may go and does not repeat one. When a run finishes or fails, the bridge reads that thread's latest reply, for the summary. A pop-up carries the thread's name, and a short summary of its question or reply if you ask for one.
@@ -27,6 +31,7 @@ Only builds you make yourself with your own widget bridge have these. The Even R
 
 - Each paired address, its session ID when available, and its access token (issued by your server when you pair, revocable there at any time with `t3 auth session revoke`).
 - Your settings for new threads, and which threads you have already seen.
+- With reading aloud on, the replies read aloud, also those you stopped partway: their text, the server's address, the audio and its word timings, at most 5 replies and 50 MB, so hearing one again does not make it again. Each is removed an hour after it was kept, the next time the app opens or reads aloud; turning reading aloud off removes them all at once.
 
 Thread Lens uses both Even Hub storage and the embedded browser’s local storage on your phone. Removing a machine deletes its local tokens. To invalidate the sessions on the server, follow the revocation instructions shown after removal.
 

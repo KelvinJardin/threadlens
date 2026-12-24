@@ -16,10 +16,15 @@
 
 Run `npm run check` after `npm ci` to run the same lint, test, build and store checks as [GitHub Actions](https://github.com/astorrer/threadlens/actions/workflows/checks.yml). [Contributor workflow](CONTRIBUTING.md) · [Even Hub releases](docs/RELEASING.md) · [Security reporting](SECURITY.md)
 
-## What’s new in 1.0.0
+## What’s new in 1.1.8
 
-- **First public release** on Even Hub.
-- **Double tap always leaves** from the setup and offline screens, whichever page was open before.
+- **Name the project as you speak.** Start a new thread with “In storefront, add dark mode” and it goes to that project, this once. The name has to come first, followed by a pause or the word “project”.
+- **New-thread defaults moved to Machines.** Each machine has its own project, model and permissions for threads you start from the glasses, in its card under **Machines**, and **Start on** picks the machine. They are no longer at the bottom of Voice.
+- **Read aloud is set per machine.** With several machines paired, pick one under **Settings for**: on or off, the voice, speed, skip code and auto-read are that machine’s own, and a thread is read with the settings of the machine it is on. Picking a voice no longer jumps back to the first one.
+- **A thread that fails to load tries again.** It no longer sits on Loading…: the glasses say why and keep trying until it opens.
+- **Finished threads open every time.** A thread that had not changed since you last opened it could fail to load in the Even app.
+- **Hear replies.** Turn on **Voice → Read replies aloud** on the phone, and your phone reads replies through your Bluetooth headphones or the car. Read the latest reply, from the top of the screen, or one of your pages. The glasses light up the line being read. **Auto-read** reads new replies as threads finish. Your own T3 server makes the voice, so it needs T3 server 0.1.15 or later.
+- **Longer voice messages.** Set **Longest message** under Voice, from 1 to 10 minutes. The default is now 3 minutes instead of 1.
 
 [Earlier releases](CHANGELOG.md)
 
@@ -56,7 +61,7 @@ New installs use **Auto** for new threads. Set your preference in **Voice → Pe
 | --- | --- |
 | [Raj Sharma · xrehpicx](https://github.com/xrehpicx/t3-g2) | Original T3 Code G2 app, T3 client, glasses interface and voice workflow |
 | [Aaron Storrer · astorrer](https://github.com/astorrer) | [Safer pairing and approvals](https://github.com/xrehpicx/t3-g2/pull/3), [machine and project picker](https://github.com/xrehpicx/t3-g2/pull/4), route handling and integration |
-| [Kelvin Jardin](https://github.com/KelvinJardin/t3-g2) | [Project picker idea](https://github.com/xrehpicx/t3-g2/pull/2), [transcription](https://github.com/xrehpicx/t3-g2/pull/6), [widget](https://github.com/xrehpicx/t3-g2/pull/7), [machine toggle](https://github.com/xrehpicx/t3-g2/pull/8), [page turns](https://github.com/xrehpicx/t3-g2/pull/9) and [pinning](https://github.com/KelvinJardin/t3-g2/commit/b8c9182) |
+| [Kelvin Jardin](https://github.com/KelvinJardin/t3-g2) | [Project picker idea](https://github.com/xrehpicx/t3-g2/pull/2), [transcription](https://github.com/xrehpicx/t3-g2/pull/6), [widget](https://github.com/xrehpicx/t3-g2/pull/7), [machine toggle](https://github.com/xrehpicx/t3-g2/pull/8), [page turns](https://github.com/xrehpicx/t3-g2/pull/9), [pinning](https://github.com/KelvinJardin/t3-g2/commit/b8c9182), [reading replies aloud](https://github.com/astorrer/threadlens/pull/24), [longer voice messages](https://github.com/astorrer/threadlens/pull/25) and [naming the project by voice](https://github.com/astorrer/threadlens/pull/27) |
 | [Seth Rose · TheSethRose](https://github.com/TheSethRose/t3-g2) | [Settle, undo, snooze and stop](https://github.com/TheSethRose/t3-g2/commit/d672e1a) and their tests |
 | [h3cz](https://github.com/h3cz/t3-g2) | [Reliable voice cancellation, destination capture and controller tests](https://github.com/xrehpicx/t3-g2/pull/5) |
 | [tootster](https://github.com/tootster/t3-g2) | [Markdown table formatting](https://github.com/tootster/t3-g2/commit/865ad20) adapted to the Thread Lens reader |

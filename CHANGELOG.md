@@ -2,6 +2,43 @@
 
 What changed for people using Thread Lens. The newest release is also in the [README](README.md).
 
+## 1.1.8
+
+- **Name the project as you speak.** Start a new thread with “In storefront, add dark mode” and it goes to that project, this once. The name has to come first, followed by a pause or the word “project”.
+
+## 1.1.7
+
+- **Turn on sound answers at once.** The button goes away as soon as you tap it, instead of after the next screen update.
+
+## 1.1.6
+
+- **New-thread defaults moved to Machines.** Each machine has its own project, model and permissions for threads you start from the glasses, in its card under **Machines**, and **Start on** picks the machine. They are no longer at the bottom of Voice.
+
+## 1.1.5
+
+- **Read aloud is set per machine.** With several machines paired, pick one under **Settings for**: on or off, the voice, speed, skip code and auto-read are that machine’s own, and a thread is read with the settings of the machine it is on. Picking a voice no longer jumps back to the first one.
+
+## 1.1.4
+
+- **Pick whose voices to set.** With several machines paired, **Voices on** under Read aloud picks the machine whose voices you choose and test. The tab says when it is getting them, and why when a machine does not answer, instead of leaving **Test the voice** greyed out.
+
+## 1.1.3
+
+- **Read aloud sits under Voice messages** on the phone’s Voice tab, before Quick replies.
+
+## 1.1.2
+
+- **A thread that fails to load tries again.** It no longer sits on Loading…: the glasses say why and keep trying until it opens.
+
+## 1.1.1
+
+- **Finished threads open every time.** A thread that had not changed since you last opened it could fail to load in the Even app.
+
+## 1.1.0
+
+- **Hear replies.** Turn on **Voice → Read replies aloud** on the phone, and your phone reads replies through your Bluetooth headphones or the car. Read the latest reply, from the top of the screen, or one of your pages. The glasses light up the line being read. **Auto-read** reads new replies as threads finish. Your own T3 server makes the voice, so it needs T3 server 0.1.15 or later.
+- **Longer voice messages.** Set **Longest message** under Voice, from 1 to 10 minutes. The default is now 3 minutes instead of 1.
+
 ## 1.0.0
 
 - **First public release** on Even Hub.
