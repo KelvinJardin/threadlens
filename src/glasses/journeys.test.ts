@@ -767,9 +767,9 @@ describe('hearing a recording before it is sent', () => {
   async function recorded({ words = 'Ship it on Friday' as string | null, settings = {} as Partial<NewThreadSettings> } = {}) {
     const g = await glasses({ settings: { reviewBeforeSend: true, sendDelay: 0, readAloud: { ...DEFAULT_SETTINGS.readAloud, enabled: true }, ...settings } })
     const heard = vi.spyOn(g.demo(), 'transcribe').mockResolvedValue(words)
-    const speech = vi.spyOn(g.demo(), 'speech').mockImplementation(async (text, _settings, cache) => await cache!.lookup(text, 1) ?? {
+    const speech = vi.spyOn(g.demo(), 'speech').mockImplementation(async (text, _settings, cache) => await cache!.lookup(text) ?? {
       url: 'http://t3/speech.mp3', rate: 1,
-      onEnded: words => { void cache!.save(text, 'http://t3/speech.mp3', async () => new Blob(['mp3']), words) },
+      onEnded: words => { void cache!.save(text, async () => ({ audio: new Blob(['mp3']), words }), { model: '', voice: '', rate: 1 }) },
     })
     const sent = vi.spyOn(g.demo(), 'sendText')
     await g.open('Release notes')

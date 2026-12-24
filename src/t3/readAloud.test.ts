@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { newestReply } from './machine'
 import { normalizeSettings } from '../settings'
-import { chooseSpeech, speechError, speechText, type SpeechCatalog } from './readAloud'
+import { allTimings, chooseSpeech, speechError, speechText, type SpeechCatalog } from './readAloud'
 
 describe('speechText', () => {
   it('skips code blocks and pictures, and reads links by their text', () => {
@@ -71,6 +71,20 @@ describe('read aloud settings', () => {
     expect(normalizeSettings({ readAloud: { provider: 'openai', speed: 9, autoRead: true, autoReadScope: 'all' } }).readAloud).toMatchObject({ provider: 'local', speed: 1, autoRead: true, autoReadScope: 'open' })
     expect(normalizeSettings({ readAloud: { enabled: true, provider: 'elevenlabs' } }).readAloud).toMatchObject({ enabled: true, provider: 'elevenlabs' })
     expect(normalizeSettings({ readAloud: { enabled: true, provider: 'off' } }).readAloud.enabled).toBe(false)
+  })
+})
+
+describe('allTimings', () => {
+  const word = (start: number) => ({ start, end: start + 1, startSeconds: start, endSeconds: start + 1 })
+
+  it('reads on until the server has given every word', async () => {
+    const read = vi.fn(async (after: number) => (after ? { words: [word(1)], done: true, durationSeconds: 2 } : { words: [word(0)], done: false }))
+    expect(await allTimings(read)).toEqual({ words: [word(0), word(1)], duration: 2 })
+    expect(read.mock.calls).toEqual([[0], [1]])
+  })
+
+  it('has no words when some cannot be had', async () => {
+    expect(await allTimings(async after => { if (after) throw new Error('gone'); return { words: [word(0)], done: false } })).toEqual({ words: [] })
   })
 })
 

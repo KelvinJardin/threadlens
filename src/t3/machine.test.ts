@@ -432,7 +432,7 @@ describe('reading aloud', () => {
     await expect(machine.speech('Hello', on)).resolves.toMatchObject({ rate: 1 })
   })
 
-  it('keeps a reply played to its end, and asks the server for nothing the next time', async () => {
+  it('keeps a reply played to its end, and only makes sure of its voice the next time', async () => {
     const { machine, requests } = speaking()
     class Xhr {
       status = 200; response = new Blob(['mp3']); onload = () => {}
@@ -443,11 +443,96 @@ describe('reading aloud', () => {
     const audio = await machine.speech('Kept', on)
     audio.onEnded!([], 1)
     await settle()
-    const asked = requests.length
+    requests.length = 0
     expect((await machine.speech('Kept', on)).url).toMatch(/^blob:/)
-    expect(requests).toHaveLength(asked)
+    expect(requests).toEqual([{ path: '/local/models' }])
     // Another cache, like the one for a message under review, is separate.
     expect((await machine.speech('Kept', on, new SpeechCache(new MemoryStore()))).url).not.toMatch(/^blob:/)
+    vi.unstubAllGlobals()
+  })
+
+  it('makes a kept reply again once the server\'s own voice is another one', async () => {
+    let now = catalog
+    const { machine } = speaking({ '/local/models': () => Response.json(now) })
+    vi.stubGlobal('XMLHttpRequest', class { status = 200; response = new Blob(['mp3']); onload = () => {}; open() {} send() { this.onload() } })
+    ;(await machine.speech('Voice', on)).onEnded!([], 1)
+    await settle()
+    expect((await machine.speech('Voice', on)).url).toMatch(/^blob:/)
+    now = { ...catalog, defaultModel: 'big', models: [...catalog.models, { id: 'big', name: 'Big', voices: ['cat'] }] }
+    expect((await machine.speech('Voice', on)).url).toMatch(/^http/)
+    vi.unstubAllGlobals()
+  })
+
+  it('asked for again while it is coming joins it; another reading ends it first', async () => {
+    const order: string[] = []
+    const { machine, requests } = speaking({ '/local/stream': () => { order.push('make'); return Response.json({ token: 't' }) } })
+    vi.stubGlobal('MediaSource', class extends EventTarget { static isTypeSupported() { return true } })
+    vi.stubGlobal('XMLHttpRequest', class { open() {} overrideMimeType() {} send() { order.push('download') } abort() { order.push('abort') } })
+    const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:live')
+    const made = () => requests.filter(r => r.path === '/local/stream').length
+    // Twice before T3 has answered, and once after.
+    await Promise.all([machine.speech('Joined', on), machine.speech('Joined', on)])
+    await machine.speech('Joined', on)
+    expect(made()).toBe(1)
+    await machine.speech('Another', on)
+    expect(made()).toBe(2)
+    expect(order).toEqual(['make', 'download', 'abort', 'make', 'download'])
+    create.mockRestore()
+    vi.unstubAllGlobals()
+  })
+
+  it('says so when T3 does not answer and nothing is kept', async () => {
+    const { server, machine } = setup()
+    server.fetch.mockReturnValue(new Promise(() => {}))
+    const reading = expect(machine.speech('Never kept', on)).rejects.toThrow('Cannot reach T3')
+    await settle(10_000)
+    await reading
+  })
+
+  it('plays a kept reply when the server does not answer in time', async () => {
+    const { server, machine } = setup()
+    vi.spyOn(machine, 'speechCatalog').mockResolvedValueOnce(catalog).mockReturnValue(new Promise(() => {}))
+    server.fetch.mockImplementation(async () => Response.json({ token: 'a' }))
+    vi.stubGlobal('XMLHttpRequest', class { status = 200; response = new Blob(['mp3']); onload = () => {}; open() {} send() { this.onload() } })
+    ;(await machine.speech('Slow', on)).onEnded!([], 1)
+    await settle()
+    const again = machine.speech('Slow', on)
+    await settle(2000)
+    expect((await again).url).toMatch(/^blob:/)
+    vi.unstubAllGlobals()
+  })
+
+  it('plays a kept reply when the server cannot be reached', async () => {
+    const { machine } = speaking()
+    vi.stubGlobal('XMLHttpRequest', class { status = 200; response = new Blob(['mp3']); onload = () => {}; open() {} send() { this.onload() } })
+    ;(await machine.speech('Offline', { ...on, speed: 1.5 })).onEnded!([], 1)
+    await settle()
+    // Opened again: the list of voices is not known yet, and nothing answers.
+    const reopened = speaking({ '/local/models': () => { throw new TypeError('offline') } }).machine
+    await expect(reopened.speech('Offline', { ...on, speed: 1.5 })).resolves.toMatchObject({ url: expect.stringMatching(/^blob:/), rate: 1.5 })
+    await expect(reopened.speech('Never heard', on)).rejects.toThrow()
+    vi.unstubAllGlobals()
+  })
+
+  it('keeps a reply as it downloads, also when it is stopped, where the phone can play it as it arrives', async () => {
+    const { machine } = speaking()
+    const sent: string[] = []
+    vi.stubGlobal('MediaSource', class extends EventTarget { static isTypeSupported() { return true } })
+    vi.stubGlobal('XMLHttpRequest', class {
+      status = 200; responseText = 'mp3'; onload = () => {}; url = ''
+      open(_: string, url: string) { this.url = url }
+      overrideMimeType() {}
+      send() { sent.push(this.url); this.onload() }
+    })
+    const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:live')
+    // Stopped at once, never played to the end.
+    ;(await machine.speech('Once', on)).release!()
+    await settle()
+    expect(sent).toHaveLength(1)
+    await machine.speech('Once', on)
+    expect(sent).toHaveLength(1)
+    expect((create.mock.lastCall![0] as Blob).size).toBe(3)
+    create.mockRestore()
     vi.unstubAllGlobals()
   })
 

@@ -11,8 +11,9 @@ import { isBusy, isGlassesThread, isOtherThread, toPinned } from './pinned'
 import { closeRpc, rpc, warmRpc } from './rpc'
 import { parseServerConfig, type ServerConfig } from './serverConfig'
 import { setThreadPinned, respondToRequest, sendTextMessage, sendVoiceMessage, type RequestResponse } from './send'
-import { speechCache, speechKey } from '../audio/speechCache'
-import { chooseSpeech, readCatalog, readTimings, startSpeech, type SpeechCatalog, type SynthesisProvider } from './readAloud'
+import { oneDownload, type OneDownload } from '../audio/oneDownload'
+import { speechCache, speechKey, type SpeechCache } from '../audio/speechCache'
+import { allTimings, chooseSpeech, readCatalog, readTimings, startSpeech, type SpeechCatalog, type SpeechChoice, type SpokenWord, type SynthesisProvider } from './readAloud'
 import type { SpeechAudio } from '../audio/speaker'
 import type { ReadAloudSettings } from '../settings'
 import { reachable, routeName, type Routes } from './routes'
@@ -68,6 +69,19 @@ const THREAD_FALLBACK_POLL_MS = 4_000
 const STREAM_GRACE_MS = 8_000
 /** How long each part of the dashboard and usage data stays fresh. */
 const INSIGHT_TTL: Record<keyof Insights, number> = { host: 15_000, limits: 60_000, scheduled: 60_000, usage: 120_000 }
+
+/** How long a kept reply waits to hear whether its voice is still the one in use, before it plays anyway. */
+const VOICE_CHECK_MS = 2000
+/** A speech being made: `play` gives it to a player, from the start, as often as asked. */
+interface Speaking {
+  key: string
+  cache: SpeechCache
+  play: Promise<() => SpeechAudio>
+  stop: () => void
+}
+
+/** How long T3 gets to answer before reading aloud says it cannot be reached. */
+const ANSWER_MS = 10_000
 
 /** One paired T3 server: its live thread feed, plus everything we ask of it. */
 export class Machine {
@@ -481,18 +495,73 @@ export class Machine {
   async speech(text: string, settings: ReadAloudSettings, cache = speechCache()): Promise<SpeechAudio> {
     if (!settings.enabled) throw new Error('Read aloud is off. Turn it on in the phone app.')
     const provider = settings.provider
-    const choice = chooseSpeech(await this.speechCatalog(provider), settings)
-    const key = speechKey({ origin: this.session.origin, provider, model: choice.model, voice: choice.voice, speed: choice.speed, text })
-    const kept = await cache.lookup(key, choice.rate)
+    const { model, voice, speed } = settings
+    const key = speechKey({ origin: this.session.origin, provider, model, voice, speed, text })
+    const kept = await cache.lookup(key, () => this.voiceNow(settings))
     if (kept) return kept
-    const { url, token } = await this.guard(() => startSpeech(this.net, this.session, provider, text, choice))
-    return {
-      url,
-      rate: choice.rate,
-      timings: after => readTimings(this.net, this.session, token, after),
-      // Played to the end: keep a copy, so reading it again asks the server for nothing.
-      onEnded: (words, seconds) => { void cache.save(key, url, u => this.fetchAudio(u), words, seconds) },
+    // Asked anew each time: without a connection a request can wait for ever, so this one says if there is one.
+    const choice = chooseSpeech(await this.answered(this.speechCatalog(provider, true)), settings)
+    // The same words again while they are still coming: play what there is, rather than have them made twice.
+    if (this.speaking?.key !== key || this.speaking.cache !== cache) {
+      // T3 makes one voice at a time, so an earlier one still being made would hold this one up.
+      this.speaking?.stop()
+      this.speaking = this.startSpeaking(key, text, provider, choice, cache)
     }
+    return (await this.speaking.play)()
+  }
+
+  /** The speech being made or still coming in. */
+  private speaking: Speaking | null = null
+
+  /** Has T3 make a speech, and keeps it in `cache` once it has all come. */
+  private startSpeaking(key: string, text: string, provider: SynthesisProvider, choice: SpeechChoice, cache: SpeechCache): Speaking {
+    const { rate } = choice
+    const made = { model: choice.model, voice: choice.voice, rate }
+    let stopped = false
+    let download: OneDownload | null = null
+    const forget = () => { if (this.speaking === speaking) this.speaking = null }
+    const start = async () => {
+      const { url, token } = await this.guard(() => startSpeech(this.net, this.session, provider, text, choice))
+      const timings = (after: number) => readTimings(this.net, this.session, token, after)
+      const coming = download = stopped ? null : oneDownload(url)
+      if (!coming) {
+        forget()
+        // This phone only plays the URL itself, so a copy to keep is read again after it has played.
+        const onEnded = (words: SpokenWord[], duration?: number) => {
+          void cache.save(key, async () => { const audio = await this.fetchAudio(url); return audio && { audio, words, duration } }, made)
+        }
+        return () => ({ url, rate, timings, onEnded })
+      }
+      // Kept once it has all come, also when the reading was stopped before that. First without the word
+      // timings: those are another request, which may not be answered any more.
+      void cache.save(key, async () => { const audio = await coming.whole; return audio && { audio, words: [] } }, made).then(forget)
+      void cache.save(key, async () => {
+        const audio = await coming.whole
+        if (!audio) return null
+        const timed = await allTimings(timings)
+        return timed.words.length ? { audio, ...timed } : null
+      }, made)
+      return () => ({ ...coming.play(), rate, timings })
+    }
+    const play = start()
+    const speaking: Speaking = { key, cache, play, stop: () => { stopped = true; download?.abort() } }
+    play.catch(forget)
+    return speaking
+  }
+
+  /** `request`, or an error when T3 does not answer it in time. */
+  private answered<T>(request: Promise<T>): Promise<T> {
+    let timer: ReturnType<typeof setTimeout>
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Cannot reach T3, and this is not kept on the phone.')), ANSWER_MS)
+    })
+    return Promise.race([request, late]).finally(() => clearTimeout(timer))
+  }
+
+  /** The model and voice the server would use now; null when it does not say so soon, such as offline. */
+  private voiceNow(settings: ReadAloudSettings): Promise<SpeechChoice | null> {
+    const asked = this.speechCatalog(settings.provider, true).then(catalog => chooseSpeech(catalog, settings)).catch(() => null)
+    return Promise.race([asked, new Promise<null>(resolve => setTimeout(() => resolve(null), VOICE_CHECK_MS))])
   }
 
   /** A finished speech's MP3, read again from its URL; null when the server no longer has it. */

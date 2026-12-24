@@ -29,7 +29,7 @@ If you also review voice messages before sending, a swipe reads your own message
 
 - Each paired address, its session ID when available, and its access token (issued by your server when you pair, revocable there at any time with `t3 auth session revoke`).
 - Your settings for new threads, and which threads you have already seen.
-- With reading aloud on, the replies played to the end: their text, the server's address, the audio and its word timings, at most 5 replies and 50 MB, so hearing one again does not make it again. Each is removed an hour after it was kept, the next time the app opens or reads aloud; turning reading aloud off does not remove them.
+- With reading aloud on, the replies read aloud, also those you stopped partway: their text, the server's address, the audio and its word timings, at most 5 replies and 50 MB, so hearing one again does not make it again. Each is removed an hour after it was kept, the next time the app opens or reads aloud; turning reading aloud off removes them all at once.
 
 Thread Lens uses both Even Hub storage and the embedded browser’s local storage on your phone. Removing a machine deletes its local tokens. To invalidate the sessions on the server, follow the revocation instructions shown after removal.
 

@@ -1835,6 +1835,7 @@ export class GlassesController {
   }
 
   private readNext() {
+    if (!this.readSettings.enabled) this.readQueue = []
     if (speaker.busy || !this.readQueue.length) return
     // Not over a recording: wait for it to go out.
     if (this.recorder.busy || this.hold) { setTimeout(() => this.readNext(), 2000); return }
