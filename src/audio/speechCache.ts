@@ -1,4 +1,4 @@
-import type { SpeechTimings, SpokenWord } from '../t3/readAloud'
+import { MAX_SPEECH_TEXT, type SpeechTimings, type SpokenWord } from '../t3/readAloud'
 import type { SpeechAudio } from './speaker'
 
 /** How long a read reply's audio is kept on the phone. */
@@ -32,6 +32,7 @@ export interface CachedSpeech {
 export interface SpeechStore {
   get(key: string): Promise<CachedSpeech | undefined>
   put(entry: CachedSpeech): Promise<void>
+  keys(): Promise<string[]>
   all(): Promise<StoredRow[]>
   remove(keys: string[]): Promise<void>
 }
@@ -44,6 +45,7 @@ export class MemoryStore implements SpeechStore {
   private entries = new Map<string, CachedSpeech>()
   async get(key: string) { return this.entries.get(key) }
   async put(entry: CachedSpeech) { this.entries.set(entry.key, entry) }
+  async keys() { return [...this.entries.keys()] }
   async all() { return [...this.entries.values()].map(row) }
   async remove(keys: string[]) { for (const key of keys) this.entries.delete(key) }
 }
@@ -73,6 +75,7 @@ export class IdbStore implements SpeechStore {
 
   async get(key: string) { return request<CachedSpeech | undefined>((await this.store('readonly')).get(key)) }
   async put(entry: CachedSpeech) { await request((await this.store('readwrite')).put(entry)) }
+  async keys() { return (await request((await this.store('readonly')).getAllKeys())).map(String) }
   async all() {
     const rows = await request<CachedSpeech[]>((await this.store('readonly')).getAll())
     return rows.map(row)
@@ -90,6 +93,17 @@ export class IdbStore implements SpeechStore {
  */
 export function speechKey(parts: { origin: string; provider: string; model: string; voice: string; speed: number; text: string }): string {
   return JSON.stringify([parts.origin, parts.provider, parts.model, parts.voice, parts.speed, parts.text])
+}
+
+/** Where `key`'s text starts in `kept`'s, when that is the same sound and ends with the same words. Null when not. */
+function startsAt(kept: string, key: string): number | null {
+  const whole = JSON.parse(kept) as unknown[]
+  const part = JSON.parse(key) as unknown[]
+  const text = String(whole.pop())
+  const rest = String(part.pop())
+  // Text past the limit was never spoken.
+  if (!rest || text.length > MAX_SPEECH_TEXT || !text.endsWith(rest)) return null
+  return JSON.stringify(whole) === JSON.stringify(part) ? text.length - rest.length : null
 }
 
 /** A finished speech's audio. Null when there is none to be had any more. */
@@ -111,24 +125,45 @@ export class SpeechCache {
    */
   async lookup(key: string, current?: () => Promise<MadeWith | null>): Promise<SpeechAudio | null> {
     try {
-      const entry = await this.store.get(key)
-      if (!entry?.rate) return null
-      if (this.now() - entry.at > KEEP_MS) {
-        await this.store.remove([key])
-        return null
-      }
+      const found = await this.find(key)
+      if (!found) return null
+      const { entry, offset } = found
       const now = await current?.()
       if (now && (now.model !== entry.model || now.voice !== entry.voice || now.rate !== entry.rate)) {
-        await this.store.remove([key])
+        await this.store.remove([entry.key])
         return null
       }
       const url = URL.createObjectURL(entry.audio)
-      const words = entry.words
+      const words = offset ? entry.words.filter(w => w.start >= offset).map(w => ({ ...w, start: w.start - offset, end: w.end - offset })) : entry.words
       const timings = async (after: number): Promise<SpeechTimings> => ({ words: words.slice(after), done: true, durationSeconds: entry.duration })
-      return { url, rate: entry.rate, timings, release: () => URL.revokeObjectURL(url) }
+      return { url, rate: entry.rate, from: offset ? words[0].startSeconds : undefined, timings, release: () => URL.revokeObjectURL(url) }
     } catch {
       return null
     }
+  }
+
+  /**
+   * The entry for `key`, or one whose text ends with it: reading "from here" is the end of a reply kept
+   * whole, from `offset` in its text. That needs its word timings, to know where to start.
+   */
+  private async find(key: string): Promise<{ entry: CachedSpeech; offset: number } | null> {
+    const exact = await this.fresh(key)
+    if (exact) return { entry: exact, offset: 0 }
+    for (const other of await this.store.keys()) {
+      const offset = startsAt(other, key)
+      const entry = offset ? await this.fresh(other) : null
+      if (offset && entry?.words.some(w => w.start >= offset)) return { entry, offset }
+    }
+    return null
+  }
+
+  /** The entry under `key`, unless it is too old: then it is removed. */
+  private async fresh(key: string): Promise<CachedSpeech | null> {
+    const entry = await this.store.get(key)
+    if (!entry?.rate) return null
+    if (this.now() - entry.at <= KEEP_MS) return entry
+    await this.store.remove([key])
+    return null
   }
 
   /** Saves a speech that played to the end. Fails quietly: a missed save only means a new request later. */

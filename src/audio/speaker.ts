@@ -9,6 +9,8 @@ export type SpeakerEnd = 'ended' | 'stopped' | 'failed'
 export interface SpeechAudio {
   url: string
   rate: number
+  /** Seconds into the audio to start at, when it holds more than what is asked for. */
+  from?: number
   timings?: (after: number) => Promise<SpeechTimings>
   /** Called once the audio has played to the end, with its word timings (empty unless all arrived). */
   onEnded?: (words: SpokenWord[], durationSeconds?: number) => void
@@ -99,7 +101,11 @@ export class Speaker {
       this.set('idle', 'ended')
     })
     // Some web views reset the rate when a new source loads.
-    audio.addEventListener('loadedmetadata', () => { if (this.current) audio.playbackRate = this.current.rate })
+    audio.addEventListener('loadedmetadata', () => {
+      if (!this.current || !speech()) return
+      audio.playbackRate = this.current.rate
+      if (this.current.from) audio.currentTime = this.current.from
+    })
     audio.addEventListener('error', () => { if (speech()) this.set('idle', 'failed') })
     this.audio = audio
     return audio
