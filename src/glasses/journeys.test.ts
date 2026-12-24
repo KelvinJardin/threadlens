@@ -760,6 +760,93 @@ describe('review before sending', () => {
   })
 })
 
+describe('queueing a message behind the running turn', () => {
+  async function reviewing({ title = 'Fix flaky checkout', settings = {} as Partial<NewThreadSettings> } = {}) {
+    const g = await glasses({ settings: { reviewBeforeSend: true, sendDelay: 0, ...settings } })
+    vi.spyOn(g.demo(), 'transcribe').mockResolvedValue('Then update the docs')
+    const sent = vi.spyOn(g.demo(), 'sendText').mockResolvedValue()
+    await g.open(title)
+    await g.press()
+    await g.speak()
+    await g.release()
+    return { g, sent }
+  }
+  const words = expect.stringContaining('Then update the docs')
+
+  it('queues on a swipe up while the agent works', async () => {
+    const { g, sent } = await reviewing()
+    expect(g.text('status')).toMatch(/tap: send · down: discard · up: queue$/)
+    await g.up()
+    expect(sent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'd1' }), words, true)
+    expect(g.text('status')).toContain('queued: Then update the docs')
+  })
+
+  it('still sends into the running turn on a tap, and discards on a swipe down', async () => {
+    const { g, sent } = await reviewing()
+    await g.tap()
+    expect(sent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'd1' }), words)
+    await g.press()
+    await g.speak()
+    await g.release()
+    await g.down()
+    expect(g.text('status')).toContain('discarded')
+    expect(sent).toHaveBeenCalledOnce()
+  })
+
+  it('counts down first, even when the glasses report the swipe several times', async () => {
+    const { g, sent } = await reviewing({ settings: { sendDelay: 5 } })
+    await g.burst(3, 'up')
+    expect(g.text('status')).toMatch(/queue in \d · “Then update the docs”/)
+    expect(sent).not.toHaveBeenCalled()
+    await g.tap()
+    expect(g.text('status')).toContain('swipe: queue')
+    await g.press()
+    expect(g.text('status')).toContain('Cancelled')
+    await g.wait(10_000)
+    expect(sent).not.toHaveBeenCalled()
+  })
+
+  it('offers it in the menu', async () => {
+    const { g, sent } = await reviewing()
+    await g.pick('Queue recording')
+    expect(sent).toHaveBeenCalledExactlyOnceWith(expect.anything(), words, true)
+  })
+
+  it('keeps the offer when the agent finishes during the review', async () => {
+    const { g, sent } = await reviewing()
+    const thread = g.demo().thread.bind(g.demo())
+    vi.spyOn(g.demo(), 'thread').mockImplementation(id => ({ ...thread(id)!, status: 'completed' }))
+    await g.wait(2000)
+    expect(g.text('status')).toContain('up: queue')
+    await g.up()
+    expect(sent).toHaveBeenCalledExactlyOnceWith(expect.anything(), words, true)
+  })
+
+  it('offers no queue when the agent is idle', async () => {
+    const { g, sent } = await reviewing({ title: 'Release notes' })
+    expect(g.text('status')).toContain('swipe: discard')
+    expect(g.menu()).not.toContain('Queue recording')
+    await g.up()
+    expect(g.text('status')).toContain('discarded')
+    expect(sent).not.toHaveBeenCalled()
+  })
+
+  it('hears on a swipe down and queues on a swipe up with reading aloud on', async () => {
+    vi.stubGlobal('Audio', FakeAudio)
+    ;(speaker as unknown as { audio: null }).audio = null
+    const { g, sent } = await reviewing({ settings: { readAloud: { ...DEFAULT_SETTINGS.readAloud, enabled: true } } })
+    vi.spyOn(g.demo(), 'speech').mockResolvedValue({ url: 'http://t3/speech.mp3', rate: 1 })
+    expect(g.text('status')).toMatch(/tap: send · down: hear · up: queue$/)
+    await g.down()
+    expect(g.text('status')).toContain('“Then update the docs”')
+    expect(sent).not.toHaveBeenCalled()
+    await g.up()
+    expect(sent).toHaveBeenCalledExactlyOnceWith(expect.anything(), words, true)
+    speaker.stop()
+    vi.unstubAllGlobals()
+  })
+})
+
 describe('hearing a recording before it is sent', () => {
   beforeEach(() => { vi.stubGlobal('Audio', FakeAudio); (speaker as unknown as { audio: null }).audio = null })
   afterEach(() => { speaker.stop(); vi.restoreAllMocks(); vi.unstubAllGlobals() })

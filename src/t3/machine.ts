@@ -398,8 +398,9 @@ export class Machine {
     return { close() { closed = true; handle?.close(); clearInterval(poller) } }
   }
 
-  sendVoice(thread: { id: string; status: ThreadStatus }, wav: Uint8Array, prompt: string) {
-    return this.guard(() => sendVoiceMessage(this.net, this.session, thread, wav, prompt))
+  /** `queue` holds the message until the running turn ends, instead of adding it to that turn. */
+  sendVoice(thread: { id: string; status: ThreadStatus }, wav: Uint8Array, prompt: string, queue = false) {
+    return this.guard(() => sendVoiceMessage(this.net, this.session, thread, wav, prompt, queue))
   }
 
   /** Set once the server shows it cannot transcribe, so later messages skip straight to the WAV. */
@@ -432,8 +433,8 @@ export class Machine {
     return this.guard(() => setThreadPinned(this.net, this.session, threadId, pinned))
   }
 
-  sendText(thread: { id: string; status: ThreadStatus }, text: string) {
-    return this.guard(() => sendTextMessage(this.net, this.session, thread, text))
+  sendText(thread: { id: string; status: ThreadStatus }, text: string, queue = false) {
+    return this.guard(() => sendTextMessage(this.net, this.session, thread, text, queue))
   }
 
   /** Files a thread away; one with no latest run id here, so the server decides. */

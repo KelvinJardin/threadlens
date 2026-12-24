@@ -10,10 +10,11 @@ import { uuid } from '../uuid'
 interface Target { id: string; status: ThreadStatus }
 
 /**
- * Messages from the glasses always steer: the server folds them into the running turn if there is one,
- * and starts a turn otherwise. They are never queued behind the current run.
+ * Messages from the glasses steer: the server folds them into the running turn if there is one, and starts
+ * a turn otherwise. A queued one waits for the running turn to end. It carries no `deliveryIntent`, as in
+ * T3's own apps: the server would let "steer" win over the queue.
  */
-function dispatchMessage(net: Net, session: Session, thread: Target, text: string, attachments: unknown[]) {
+function dispatchMessage(net: Net, session: Session, thread: Target, text: string, attachments: unknown[], queue: boolean) {
   void thread.status
   return rpc(net, session, 'orchestration.dispatchCommand', {
     type: 'message.dispatch',
@@ -24,8 +25,7 @@ function dispatchMessage(net: Net, session: Session, thread: Target, text: strin
     messageId: uuid(),
     text,
     attachments,
-    deliveryIntent: 'steer',
-    dispatchMode: { type: 'start_immediately' },
+    ...(queue ? { dispatchMode: { type: 'queue_after_active' } } : { deliveryIntent: 'steer', dispatchMode: { type: 'start_immediately' } }),
   })
 }
 
@@ -33,17 +33,17 @@ function dispatchMessage(net: Net, session: Session, thread: Target, text: strin
  * Sends a voice message by attaching the raw WAV to the thread. The agent transcribes it itself
  * (the prompt tells it how); nothing else on the phone or in the cloud touches the audio.
  */
-export async function sendVoiceMessage(net: Net, session: Session, thread: Target, wav: Uint8Array, prompt: string, now = new Date()) {
+export async function sendVoiceMessage(net: Net, session: Session, thread: Target, wav: Uint8Array, prompt: string, queue = false, now = new Date()) {
   if (!canOperate(session)) throw new ReadOnlyError()
   assertAudible(wav)
   const name = `voice-${now.toISOString().replace(/[:.]/g, '-')}.wav`
   const attachment = await uploadFile(net, session, { name, mimeType: 'audio/wav', bytes: wav })
-  await dispatchMessage(net, session, thread, prompt, [attachment])
+  await dispatchMessage(net, session, thread, prompt, [attachment], queue)
 }
 
-export async function sendTextMessage(net: Net, session: Session, thread: Target, text: string) {
+export async function sendTextMessage(net: Net, session: Session, thread: Target, text: string, queue = false) {
   if (!canOperate(session)) throw new ReadOnlyError()
-  await dispatchMessage(net, session, thread, text, [])
+  await dispatchMessage(net, session, thread, text, [], queue)
 }
 
 /** Pins or unpins a thread, as the pin in T3's sidebar does. A new pin goes at the end of the pinned list. */

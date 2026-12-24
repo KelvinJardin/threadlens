@@ -159,6 +159,17 @@ describe('sending', () => {
     }])
   })
 
+  it('queues behind the running turn without asking to steer it', async () => {
+    const { server, machine } = setup()
+    await machine.sendText({ id: 'a', status: 'running' }, 'Then the docs', true)
+    await machine.sendVoice({ id: 'a', status: 'running' }, wav(), 'Transcribe this', true)
+    for (const command of server.commands()) {
+      expect(command).toMatchObject({ type: 'message.dispatch', dispatchMode: { type: 'queue_after_active' } })
+      expect(command).not.toHaveProperty('deliveryIntent')
+    }
+    expect(server.commands()).toHaveLength(2)
+  })
+
   it('uploads a recording, then sends it with the message', async () => {
     const { server, machine } = setup()
     const audio = wav()
