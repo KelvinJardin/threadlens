@@ -156,7 +156,7 @@ const bottomAnchor = (lines: string[], rows: number) =>
  */
 type Follow = ({ kind: 'thread'; key: string; messageId: ThreadMessage['id']; from?: number } | { kind: 'page'; page: string }) & { spoken: string; map?: { sig: string; lineOf: LineOf } }
 /** `origin` is the thread or page it came from (`thread:<key>`, `page:<id>`): leaving it stops the reading. */
-interface ReadItem { machine: Machine; text: string; label: string; follow?: Follow; origin?: string }
+interface ReadItem { machine: Machine; text: string; label: string; follow?: Follow; origin?: string; reply?: { key: string; id: ThreadMessage['id'] } }
 
 type Spans = Map<ThreadMessage['id'], [number, number]>
 
@@ -292,6 +292,8 @@ export class GlassesController {
   private followTimer?: ReturnType<typeof setInterval>
   /** Replies waiting to be read, from auto-read. */
   private readQueue: ReadItem[] = []
+  /** The last reply read in each thread, so auto-read does not read it again. */
+  private lastRead = new Map<string, ThreadMessage['id']>()
   /** Where the reading now playing came from. */
   private readingOrigin: string | null = null
   private composeModel = ''
@@ -1056,7 +1058,9 @@ export class GlassesController {
       : this.pageNotice([updated, 'hold: change this page'].filter(Boolean).join('   ·   '))
     const title = meta.title || thread?.title || 'Page'
     const slot: ImageSlot | undefined = image ? { key: image.key, x: FULL_W - BAR_W - 4 - image.w, y: rowY(1), w: image.w, h: image.h, png: image.png } : undefined
-    return this.drawPage(`tpage:${page}`, title, lines, reading === null ? null : 'reading', status, [...this.readMenu(), ...this.voiceMenu(), ...this.alertMenu(), [MENU_PAGE_REFRESH, 'Update this page'], ...this.pageMenu(), [MENU_NEW_PAGE, 'New page by voice']], slot)
+    // The firmware takes 10 items: one for reading (auto-read is in the thread menu and on the phone), one fewer page.
+    const read = this.readMenu().slice(0, 1)
+    return this.drawPage(`tpage:${page}`, title, lines, reading === null ? null : 'reading', status, [...read, ...this.voiceMenu(), ...this.alertMenu(), [MENU_PAGE_REFRESH, 'Update this page'], ...this.pageMenu().slice(0, 6 - read.length), [MENU_NEW_PAGE, 'New page by voice']], slot)
   }
 
   /** The picture for a page's SVG: drawn once per distinct SVG, shown when ready. */
@@ -1707,10 +1711,19 @@ export class GlassesController {
     return [[MENU_READ_LATEST, 'Read this page'], auto]
   }
 
+  /**
+   * While reading aloud, a tap pauses the voice and the next tap resumes it, where a tap has nothing
+   * else to do: in a thread (unless a question or approval waits) and on your own pages.
+   */
+  private get tapPauses() {
+    return (this.screen === 'thread' && !(this.scroll.following && this.live.requests[0]))
+      || (this.screen === 'list' && !!this.page && isThreadPage(this.page))
+  }
+
   private readingRow() {
     const what = speaker.paused ? '❚❚ paused' : speaker.state === 'loading' ? `${spinner(this.tick)} getting voice` : '▶ reading aloud'
     const more = this.readQueue.length ? ` (+${this.readQueue.length})` : ''
-    const tap = speaker.paused ? 'tap: resume' : 'tap: pause'
+    const tap = !this.tapPauses ? 'tap: answer' : speaker.paused ? 'tap: resume' : 'tap: pause'
     return { text: `${what}${speaker.label ? ` · ${speaker.label}` : ''}${more}   ${tap}  2x: stop`, brightness: BRIGHT }
   }
 
@@ -1741,7 +1754,7 @@ export class GlassesController {
       const reply = this.live.messages.findLast(m => m.role === 'assistant' && m.text.trim())
       if (!reply) return 'No reply to read yet.'
       const text = [speechText(reply.text, skipCode), ending].filter(Boolean).join('\n\n')
-      return { machine, text, label: reply.streaming ? 'reply so far' : 'latest reply', follow: { kind: 'thread', key, messageId: reply.id, spoken: text }, origin: `thread:${key}` }
+      return { machine, text, label: reply.streaming ? 'reply so far' : 'latest reply', follow: { kind: 'thread', key, messageId: reply.id, spoken: text }, origin: `thread:${key}`, reply: { key, id: reply.id } }
     }
     const meta = this.page && isThreadPage(this.page) ? this.threadPage(this.page) : undefined
     const machine = meta && this.fleet.machine(meta.machineId)
@@ -1749,7 +1762,7 @@ export class GlassesController {
     const reply = this.pageLive.messages.findLast(m => m.role === 'assistant' && m.text.trim())
     if (!reply) return 'Nothing on this page yet.'
     const text = speechText(extractSvg(reply.text).text, skipCode)
-    return { machine, text, label: 'page', follow: { kind: 'page', page: meta.id, spoken: text }, origin: `page:${meta.id}` }
+    return { machine, text, label: 'page', follow: { kind: 'page', page: meta.id, spoken: text }, origin: `page:${meta.id}`, reply: { key: `${meta.machineId}:${meta.threadId}`, id: reply.id } }
   }
 
   /** The thread as words from line `start` on. Replies are read from their own text, so code can be skipped. */
@@ -1776,6 +1789,7 @@ export class GlassesController {
     if (!item.text.trim()) return this.showNotice('Nothing to read.', 3000)
     this.follow = item.follow ?? null
     this.readingOrigin = item.origin ?? null
+    if (item.reply) this.lastRead.set(item.reply.key, item.reply.id)
     try {
       await speaker.speak(item.label, item.text, () => item.machine.speech(item.text, this.readSettings))
     } catch (error) {
@@ -1804,6 +1818,9 @@ export class GlassesController {
   }
 
   private queueReading(item: ReadItem) {
+    // Each reply once: not one already read, or one already waiting.
+    const { reply } = item
+    if (reply && (this.lastRead.get(reply.key) === reply.id || this.readQueue.some(q => q.reply?.key === reply.key && q.reply.id === reply.id))) return
     this.readQueue.push(item)
     this.readNext()
   }
@@ -1834,7 +1851,7 @@ export class GlassesController {
     void machine.latestReply(done.threadId).then(reply => {
       if (!reply) return
       const text = [`${done.title}.`, speechText(extractSvg(reply.text).text, r.skipCode), HOW_SPOKEN[done.how]].filter(Boolean).join('\n\n')
-      this.queueReading({ machine, text, label: done.title })
+      this.queueReading({ machine, text, label: done.title, reply: { key, id: reply.id } })
     }, () => {})
   }
 
@@ -2291,9 +2308,7 @@ export class GlassesController {
 
     if (any(T.CLICK_EVENT)) {
       if (this.screen === 'status' && this.fleet.state.phase === 'unpaired') { void this.fleet.startDemo(); return }
-      // While reading aloud, a tap pauses the voice and the next tap resumes it (not over a question,
-      // where a tap picks the answer).
-      if (speaker.busy && this.screen !== 'answer') {
+      if (speaker.busy && this.tapPauses) {
         speaker.togglePause().catch(error => void this.showNotice(error, 6000))
         return
       }

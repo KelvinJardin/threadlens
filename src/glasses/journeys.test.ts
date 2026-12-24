@@ -912,4 +912,53 @@ describe('reading aloud', () => {
     await change(g, 'd3', 'completed', { role: 'assistant', text: 'Done.' })
     expect(spoken()).toEqual([])
   })
+
+  it('opens a row on a tap while a pinned reply is read, and pauses in the thread', async () => {
+    const { g } = await listening({ autoRead: true, autoReadScope: 'pinned' })
+    vi.spyOn(g.demo(), 'latestReply').mockImplementation(async id => ({ id, role: 'assistant', text: `Reply of ${id}.`, streaming: false, createdAt: '' }) as never)
+    await change(g, 'd3', 'running')
+    await change(g, 'd3', 'completed')
+    await g.open('Fix flaky checkout')
+    expect(g.screen()).toContain('CI on main')
+    expect(speaker.state).toBe('playing')
+    await g.tap()
+    expect(speaker.state).toBe('paused')
+  })
+
+  it('opens the approval it has just read out on a tap', async () => {
+    const { g } = await listening()
+    await g.open('Migrate billing')
+    await g.pick('Read latest reply')
+    await g.tap()
+    expect(g.screen()).toContain('Allow')
+  })
+
+  it('keeps New page by voice in the menu of a page, however many pages there are', async () => {
+    const { g } = await listening()
+    const extra = ['a', 'b'].map(x => ({ id: `thread:demo:x${x}` as const, machineId: 'demo', threadId: `x${x}`, title: `Extra ${x}`, updates: 'manual' as const }))
+    const { threadPages, pages } = g.fleet.state.settings
+    await g.fleet.updateSettings({ threadPages: [...threadPages, ...extra], pages: [...pages, ...extra.map(p => p.id)] })
+    await g.pick('PRs & deploys')
+    expect(g.menu()).toEqual(expect.arrayContaining(['Read this page', 'New page by voice']))
+  })
+
+  it('auto-reads each reply once, after a flicker or when it was read by hand', async () => {
+    const { g, spoken } = await listening({ autoRead: true })
+    await g.open('Release notes')
+    await change(g, 'd3', 'running', { role: 'assistant', text: 'All shipped.' })
+    await g.pick('Read latest reply')
+    await finishReading(g)
+    await change(g, 'd3', 'completed')
+    await change(g, 'd3', 'running')
+    await change(g, 'd3', 'completed')
+    expect(spoken()).toEqual(['All shipped.'])
+  })
+
+  it('queues the reply of a pinned thread once, however often its run flickers', async () => {
+    const { g, spoken } = await listening({ autoRead: true, autoReadScope: 'pinned' })
+    vi.spyOn(g.demo(), 'latestReply').mockImplementation(async id => ({ id, role: 'assistant', text: `Reply of ${id}.`, streaming: false, createdAt: '' }) as never)
+    for (let i = 0; i < 3; i++) { await change(g, 'd3', 'running'); await change(g, 'd3', 'completed') }
+    for (let i = 0; i < 3; i++) await finishReading(g)
+    expect(spoken()).toHaveLength(1)
+  })
 })
