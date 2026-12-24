@@ -50,7 +50,7 @@ export function ThreadsTab({ fleet, state, onToast }: { fleet: Fleet; state: Fle
   const { groups, rest } = state.settings.threadGroups ? byGroup(state.others) : { groups: [], rest: state.others }
   const grouped = [...groups.filter(g => g.threads.some(isAsking)), ...groups.filter(g => !g.threads.some(isAsking))]
     .map(g => {
-      const lead = coordinatorOf(g.threads)
+      const lead = coordinatorOf(g.threads, [...state.threads, ...state.others])
       const team = g.threads.filter(t => t !== lead)
       return { title: g.name, threads: [...(lead ? [lead] : []), ...team.filter(isAsking), ...team.filter(t => !isAsking(t))] }
     })

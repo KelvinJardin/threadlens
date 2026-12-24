@@ -95,6 +95,6 @@ export interface PinnedThread {
   group?: ThreadGroup
   /** When it was started, for a thread in a group. */
   createdAt?: string
-  /** An agent in another thread started it. */
-  byAgent?: boolean
+  /** Who started the thread ('user', 'agent', 'system', ...). */
+  createdBy?: ThreadShell['createdBy']
 }
