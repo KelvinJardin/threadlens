@@ -8,6 +8,9 @@ export const MAX_ENTRIES = 5
 /** And at most this much audio in all, so long replies cannot fill the phone. */
 export const MAX_BYTES = 50 * 1024 * 1024
 
+/** What a speech was made with. */
+export type MadeWith = Pick<CachedSpeech, 'model' | 'voice' | 'rate'>
+
 export interface CachedSpeech {
   key: string
   /** When it was saved (ms since epoch). */
@@ -15,6 +18,9 @@ export interface CachedSpeech {
   audio: Blob
   /** The audio's size in bytes. */
   size: number
+  /** The model and voice it was made with, which are the server's choice when the phone sets none. */
+  model: string
+  voice: string
   /** The player's rate: 1 when the voice was made at the chosen speed. */
   rate: number
   /** Word timings, empty when the server did not give them all. */
@@ -79,8 +85,8 @@ export class IdbStore implements SpeechStore {
 
 /**
  * Everything that changes the sound: the same text in another voice or speed is another entry. Model
- * and voice are as set on the phone (empty for the server's own choice), so that finding a kept reply
- * needs nothing from the server.
+ * and voice are as set on the phone (empty for the server's own choice), so that a kept reply
+ * can be found without the server; `lookup` then makes sure that choice is still the same.
  */
 export function speechKey(parts: { origin: string; provider: string; model: string; voice: string; speed: number; text: string }): string {
   return JSON.stringify([parts.origin, parts.provider, parts.model, parts.voice, parts.speed, parts.text])
@@ -91,7 +97,7 @@ export type AudioFetch = () => Promise<Blob | null>
 
 /**
  * Keeps the audio of replies already read, for an hour, so reading one again plays the copy on the
- * phone and asks the server for nothing. A reply is saved once it has played to the end.
+ * phone and is not made again. A reply is saved once it has played to the end.
  */
 export class SpeechCache {
   /** Bumped by `clear`, so a save already under way is not kept after it. */
@@ -99,12 +105,20 @@ export class SpeechCache {
 
   constructor(private store: SpeechStore, private now: () => number = Date.now) {}
 
-  /** The kept speech for `key`, ready to play, or null. */
-  async lookup(key: string): Promise<SpeechAudio | null> {
+  /**
+   * The kept speech for `key`, ready to play, or null. `current` says what it would be made with now
+   * (null when that cannot be known, such as offline): a copy in another voice is removed, not played.
+   */
+  async lookup(key: string, current?: () => Promise<MadeWith | null>): Promise<SpeechAudio | null> {
     try {
       const entry = await this.store.get(key)
       if (!entry?.rate) return null
       if (this.now() - entry.at > KEEP_MS) {
+        await this.store.remove([key])
+        return null
+      }
+      const now = await current?.()
+      if (now && (now.model !== entry.model || now.voice !== entry.voice || now.rate !== entry.rate)) {
         await this.store.remove([key])
         return null
       }
@@ -118,12 +132,12 @@ export class SpeechCache {
   }
 
   /** Saves a speech that played to the end. Fails quietly: a missed save only means a new request later. */
-  async save(key: string, fetchAudio: AudioFetch, { rate, words, duration }: Pick<CachedSpeech, 'rate' | 'words' | 'duration'>): Promise<boolean> {
+  async save(key: string, fetchAudio: AudioFetch, { model, voice, rate, words, duration }: MadeWith & Pick<CachedSpeech, 'words' | 'duration'>): Promise<boolean> {
     const cleared = this.cleared
     try {
       const audio = await fetchAudio()
       if (cleared !== this.cleared || !audio || !audio.size || audio.size > MAX_BYTES) return false
-      await this.store.put({ key, at: this.now(), audio, size: audio.size, rate, words, duration })
+      await this.store.put({ key, at: this.now(), audio, size: audio.size, model, voice, rate, words, duration })
       await this.prune()
       return true
     } catch {

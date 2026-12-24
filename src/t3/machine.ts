@@ -13,7 +13,7 @@ import { parseServerConfig, type ServerConfig } from './serverConfig'
 import { setThreadPinned, respondToRequest, sendTextMessage, sendVoiceMessage, type RequestResponse } from './send'
 import { oneDownload } from '../audio/oneDownload'
 import { speechCache, speechKey } from '../audio/speechCache'
-import { chooseSpeech, readCatalog, readTimings, startSpeech, type SpeechCatalog, type SynthesisProvider } from './readAloud'
+import { chooseSpeech, readCatalog, readTimings, startSpeech, type SpeechCatalog, type SpeechChoice, type SynthesisProvider } from './readAloud'
 import type { SpeechAudio } from '../audio/speaker'
 import type { ReadAloudSettings } from '../settings'
 import { reachable, routeName, type Routes } from './routes'
@@ -69,6 +69,9 @@ const THREAD_FALLBACK_POLL_MS = 4_000
 const STREAM_GRACE_MS = 8_000
 /** How long each part of the dashboard and usage data stays fresh. */
 const INSIGHT_TTL: Record<keyof Insights, number> = { host: 15_000, limits: 60_000, scheduled: 60_000, usage: 120_000 }
+
+/** How long a kept reply waits to hear whether its voice is still the one in use, before it plays anyway. */
+const VOICE_CHECK_MS = 2000
 
 /** One paired T3 server: its live thread feed, plus everything we ask of it. */
 export class Machine {
@@ -482,8 +485,7 @@ export class Machine {
     const cache = speechCache()
     const { model, voice, speed } = settings
     const key = speechKey({ origin: this.session.origin, provider, model, voice, speed, text })
-    // Before anything is asked of the server, so a kept reply plays without a connection.
-    const kept = await cache.lookup(key)
+    const kept = await cache.lookup(key, () => this.voiceNow(settings))
     if (kept) return kept
     const choice = chooseSpeech(await this.speechCatalog(provider), settings)
     const { url, token } = await this.guard(() => startSpeech(this.net, this.session, provider, text, choice))
@@ -492,11 +494,17 @@ export class Machine {
       url: download?.url ?? url,
       rate: choice.rate,
       timings: after => readTimings(this.net, this.session, token, after),
-      // Played to the end: keep a copy for an hour, so reading it again asks the server for nothing.
+      // Played to the end: keep a copy for an hour, so reading it again does not make it again.
       // The copy is what was just played; where the phone only plays the URL itself, it is read again.
-      onEnded: (words, duration) => { void cache.save(key, async () => download?.audio() ?? this.fetchAudio(url), { rate: choice.rate, words, duration }) },
+      onEnded: (words, duration) => { void cache.save(key, async () => download?.audio() ?? this.fetchAudio(url), { model: choice.model, voice: choice.voice, rate: choice.rate, words, duration }) },
       release: download?.release,
     }
+  }
+
+  /** The model and voice the server would use now; null when it does not say so soon, such as offline. */
+  private voiceNow(settings: ReadAloudSettings): Promise<SpeechChoice | null> {
+    const asked = this.speechCatalog(settings.provider, true).then(catalog => chooseSpeech(catalog, settings)).catch(() => null)
+    return Promise.race([asked, new Promise<null>(resolve => setTimeout(() => resolve(null), VOICE_CHECK_MS))])
   }
 
   /** A finished speech's MP3, read again from its URL; null when the server no longer has it. */

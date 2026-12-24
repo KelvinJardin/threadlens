@@ -431,7 +431,7 @@ describe('reading aloud', () => {
     await expect(machine.speech('Hello', on)).resolves.toMatchObject({ rate: 1 })
   })
 
-  it('keeps a reply played to its end, and asks the server for nothing the next time', async () => {
+  it('keeps a reply played to its end, and only makes sure of its voice the next time', async () => {
     const { machine, requests } = speaking()
     class Xhr {
       status = 200; response = new Blob(['mp3']); onload = () => {}
@@ -442,9 +442,34 @@ describe('reading aloud', () => {
     const audio = await machine.speech('Kept', on)
     audio.onEnded!([], 1)
     await settle()
-    const asked = requests.length
+    requests.length = 0
     expect((await machine.speech('Kept', on)).url).toMatch(/^blob:/)
-    expect(requests).toHaveLength(asked)
+    expect(requests).toEqual([{ path: '/local/models' }])
+    vi.unstubAllGlobals()
+  })
+
+  it('makes a kept reply again once the server\'s own voice is another one', async () => {
+    let now = catalog
+    const { machine } = speaking({ '/local/models': () => Response.json(now) })
+    vi.stubGlobal('XMLHttpRequest', class { status = 200; response = new Blob(['mp3']); onload = () => {}; open() {} send() { this.onload() } })
+    ;(await machine.speech('Voice', on)).onEnded!([], 1)
+    await settle()
+    expect((await machine.speech('Voice', on)).url).toMatch(/^blob:/)
+    now = { ...catalog, defaultModel: 'big', models: [...catalog.models, { id: 'big', name: 'Big', voices: ['cat'] }] }
+    expect((await machine.speech('Voice', on)).url).toMatch(/^http/)
+    vi.unstubAllGlobals()
+  })
+
+  it('plays a kept reply when the server does not answer in time', async () => {
+    const { server, machine } = setup()
+    vi.spyOn(machine, 'speechCatalog').mockResolvedValueOnce(catalog).mockReturnValue(new Promise(() => {}))
+    server.fetch.mockImplementation(async () => Response.json({ token: 'a' }))
+    vi.stubGlobal('XMLHttpRequest', class { status = 200; response = new Blob(['mp3']); onload = () => {}; open() {} send() { this.onload() } })
+    ;(await machine.speech('Slow', on)).onEnded!([], 1)
+    await settle()
+    const again = machine.speech('Slow', on)
+    await settle(2000)
+    expect((await again).url).toMatch(/^blob:/)
     vi.unstubAllGlobals()
   })
 
