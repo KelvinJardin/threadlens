@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Button } from 'even-toolkit/web/button'
 import { Input } from 'even-toolkit/web/input'
 import { SEND_DELAYS } from '../../audio/hold'
+import { speechCache } from '../../audio/speechCache'
 import { RECORD_LIMITS } from '../../config'
 import type { Fleet, FleetState } from '../../fleet'
 import {
@@ -41,6 +42,13 @@ function ReadAloud({ fleet, state }: { fleet: Fleet; state: FleetState }) {
   const model = models.find(m => m.id === choice?.model)
   const missing = (catalog?.models ?? []).filter(m => !isInstalled(m) && m.recommended).map(m => m.name)
 
+  const turn = (enabled: boolean) => {
+    set({ enabled })
+    if (enabled) { void speaker.unlock(); return }
+    if (speaker.busy) speaker.stop()
+    void speechCache().clear()
+  }
+
   const test = async () => {
     if (!machine) return
     await speaker.unlock()
@@ -56,7 +64,7 @@ function ReadAloud({ fleet, state }: { fleet: Fleet; state: FleetState }) {
         label="Read replies aloud"
         hint={r.enabled ? undefined : 'Off: nothing about reading aloud shows on the glasses or here.'}
         checked={r.enabled}
-        onChange={enabled => { if (enabled) void speaker.unlock(); set({ enabled }) }}
+        onChange={turn}
       />
       {r.enabled && (
         <>

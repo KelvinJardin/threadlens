@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FakeAudio } from '../../test/fakeAudio'
 import { t3Server } from '../../test/t3Server'
 import { speaker } from '../audio/speaker'
+import { speechCache } from '../audio/speechCache'
 import { Fleet } from '../fleet'
 import type { Net } from '../net'
 import { DEFAULT_SETTINGS } from '../settings'
@@ -142,6 +143,19 @@ describe('Read aloud', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Stop reading' }))
     await screen.findByText('Test the voice')
     expect(speaker.busy).toBe(false)
+  })
+
+  it('turned off while reading: the voice stops and the kept audio is removed', async () => {
+    await turnedOn()
+    await screen.findByText('Voice model')
+    const clear = vi.spyOn(speechCache(), 'clear')
+    fireEvent.click(screen.getByText('Test the voice'))
+    await screen.findByText('Reading aloud')
+    fireEvent.click(screen.getByRole('switch', { name: 'Read replies aloud' }))
+    expect(speaker.busy).toBe(false)
+    expect(speaker.lastEnd).toBe('stopped')
+    expect(clear).toHaveBeenCalledOnce()
+    await saved(() => expect(fleet.state.settings.readAloud.enabled).toBe(false))
   })
 
   it('says what is missing on the T3 machine', async () => {

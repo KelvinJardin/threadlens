@@ -15,6 +15,8 @@ export interface CachedSpeech {
   audio: Blob
   /** The audio's size in bytes. */
   size: number
+  /** The player's rate: 1 when the voice was made at the chosen speed. */
+  rate: number
   /** Word timings, empty when the server did not give them all. */
   words: SpokenWord[]
   duration?: number
@@ -75,26 +77,33 @@ export class IdbStore implements SpeechStore {
   }
 }
 
-/** Everything that changes the sound: the same text in another voice or speed is another entry. */
+/**
+ * Everything that changes the sound: the same text in another voice or speed is another entry. Model
+ * and voice are as set on the phone (empty for the server's own choice), so that finding a kept reply
+ * needs nothing from the server.
+ */
 export function speechKey(parts: { origin: string; provider: string; model: string; voice: string; speed: number; text: string }): string {
   return JSON.stringify([parts.origin, parts.provider, parts.model, parts.voice, parts.speed, parts.text])
 }
 
-/** Fetches a finished speech's audio again from its URL. Null when the server no longer has it. */
-export type AudioFetch = (url: string) => Promise<Blob | null>
+/** A finished speech's audio. Null when there is none to be had any more. */
+export type AudioFetch = () => Promise<Blob | null>
 
 /**
  * Keeps the audio of replies already read, for an hour, so reading one again plays the copy on the
  * phone and asks the server for nothing. A reply is saved once it has played to the end.
  */
 export class SpeechCache {
+  /** Bumped by `clear`, so a save already under way is not kept after it. */
+  private cleared = 0
+
   constructor(private store: SpeechStore, private now: () => number = Date.now) {}
 
   /** The kept speech for `key`, ready to play, or null. */
-  async lookup(key: string, rate: number): Promise<SpeechAudio | null> {
+  async lookup(key: string): Promise<SpeechAudio | null> {
     try {
       const entry = await this.store.get(key)
-      if (!entry) return null
+      if (!entry?.rate) return null
       if (this.now() - entry.at > KEEP_MS) {
         await this.store.remove([key])
         return null
@@ -102,22 +111,33 @@ export class SpeechCache {
       const url = URL.createObjectURL(entry.audio)
       const words = entry.words
       const timings = async (after: number): Promise<SpeechTimings> => ({ words: words.slice(after), done: true, durationSeconds: entry.duration })
-      return { url, rate, timings, release: () => URL.revokeObjectURL(url) }
+      return { url, rate: entry.rate, timings, release: () => URL.revokeObjectURL(url) }
     } catch {
       return null
     }
   }
 
   /** Saves a speech that played to the end. Fails quietly: a missed save only means a new request later. */
-  async save(key: string, url: string, fetchAudio: AudioFetch, words: SpokenWord[], duration?: number): Promise<boolean> {
+  async save(key: string, fetchAudio: AudioFetch, { rate, words, duration }: Pick<CachedSpeech, 'rate' | 'words' | 'duration'>): Promise<boolean> {
+    const cleared = this.cleared
     try {
-      const audio = await fetchAudio(url)
-      if (!audio || !audio.size || audio.size > MAX_BYTES) return false
-      await this.store.put({ key, at: this.now(), audio, size: audio.size, words, duration })
+      const audio = await fetchAudio()
+      if (cleared !== this.cleared || !audio || !audio.size || audio.size > MAX_BYTES) return false
+      await this.store.put({ key, at: this.now(), audio, size: audio.size, rate, words, duration })
       await this.prune()
       return true
     } catch {
       return false
+    }
+  }
+
+  /** Removes everything kept. */
+  async clear(): Promise<void> {
+    this.cleared++
+    try {
+      await this.store.remove((await this.store.all()).map(r => r.key))
+    } catch {
+      // What is left is removed by age, the next time the cache opens.
     }
   }
 
@@ -151,7 +171,7 @@ function openStore(): SpeechStore {
 
 let shared: SpeechCache | null = null
 
-/** One cache for the app, opened on first use (main.ts opens it at start). Old entries are removed as it opens. */
+/** One cache for the app, opened on first use (main.ts opens it at start while reading aloud is on). Old entries are removed as it opens. */
 export function speechCache(): SpeechCache {
   if (!shared) {
     shared = new SpeechCache(openStore())
