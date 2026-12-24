@@ -929,6 +929,7 @@ describe('reading aloud', () => {
     const { g } = await listening()
     await g.open('Migrate billing')
     await g.pick('Read latest reply')
+    expect(g.text('status')).toContain('tap: answer')
     await g.tap()
     expect(g.screen()).toContain('Allow')
   })
