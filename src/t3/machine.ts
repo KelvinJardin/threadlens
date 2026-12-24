@@ -7,7 +7,7 @@ import {
 } from './insights'
 import type { ResetTarget } from './limits'
 import { launchThread, type LaunchInput } from './launch'
-import { isBusy, isGlassesThread, isOtherThread, toPinned } from './pinned'
+import { isBusy, isGlassesThread, isOtherThread, isUnread, toPinned } from './pinned'
 import { closeRpc, rpc, warmRpc } from './rpc'
 import { parseServerConfig, type ServerConfig } from './serverConfig'
 import { setThreadPinned, respondToRequest, sendTextMessage, sendVoiceMessage, type RequestResponse } from './send'
@@ -25,6 +25,7 @@ import { BYTES_PER_SECOND } from '../audio/wav'
 import {
   settleThread as settleThreadCommand, snoozeThread as snoozeThreadCommand, stopThread as stopThreadCommand,
   unsettleThread as unsettleThreadCommand,
+  visitThread as visitThreadCommand,
 } from './threadActions'
 import type { PinnedThread, ThreadMessage, ThreadStatus } from './types'
 import { fetchShell } from './http'
@@ -66,6 +67,8 @@ interface Watched {
 const FALLBACK_POLL_MS = 10_000
 const THREAD_FALLBACK_POLL_MS = 4_000
 const STREAM_GRACE_MS = 8_000
+/** After the server missed that you read a thread, the wait before telling it again. */
+const VISIT_RETRY_MS = 10_000
 /** How long each part of the dashboard and usage data stays fresh. */
 const INSIGHT_TTL: Record<keyof Insights, number> = { host: 15_000, limits: 60_000, scheduled: 60_000, usage: 120_000 }
 
@@ -450,6 +453,39 @@ export class Machine {
 
   snoozeThread(threadId: string, snoozedUntil: string) {
     return this.guard(() => snoozeThreadCommand(this.net, this.session, threadId, snoozedUntil))
+  }
+
+  /** How far each thread was marked read from here, so marking it unread elsewhere stays that way while it is open. */
+  private visited = new Map<string, number>()
+  private visitAgainAt = 0
+
+  /**
+   * Tells the server you are reading a thread, so its reply is read on your other devices too. While the
+   * thread stays open this only sends when a new reply finishes, however often it is called.
+   */
+  visit(threadId: string, opened = false) {
+    const t = this.shell.threads.get(threadId)
+    if (!t || t.lastVisitedAt === undefined || !this.canOperateTasks || Date.now() < this.visitAgainAt) return
+    const finished = Date.parse(t.latestRunCompletedAt ?? '') || 0
+    if (!opened && (!isUnread(t) || finished <= (this.visited.get(threadId) ?? 0))) return
+    const upTo = Math.max(finished, Date.parse(t.updatedAt))
+    const before = t.lastVisitedAt
+    const visitedAt = new Date(upTo).toISOString()
+    this.visited.set(threadId, upTo)
+    // Read at once here. The server only ever moves the time forward.
+    if (!before || Date.parse(before) < upTo) this.setVisited(threadId, visitedAt)
+    void visitThreadCommand(this.net, this.session, threadId, visitedAt, opened).catch(() => {
+      this.visited.delete(threadId)
+      this.visitAgainAt = Date.now() + VISIT_RETRY_MS
+      if (this.shell.threads.get(threadId)?.lastVisitedAt === visitedAt) this.setVisited(threadId, before)
+    })
+  }
+
+  private setVisited(threadId: string, lastVisitedAt: string | null) {
+    const threads = new Map(this.shell.threads)
+    threads.set(threadId, { ...threads.get(threadId)!, lastVisitedAt })
+    this.shell = { ...this.shell, threads }
+    this.onChange()
   }
 
   /** Stops the running turn. Named apart from `stop()`, which tears the machine's own streams down. */

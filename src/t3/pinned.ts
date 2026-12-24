@@ -16,6 +16,13 @@ export function effectiveStatus(t: Pick<ThreadShell, 'status' | 'activityRunStat
 export const isSnoozed = (t: Pick<ThreadShell, 'snoozedUntil'>, now = Date.now()) =>
   Boolean(t.snoozedUntil) && Date.parse(t.snoozedUntil!) > now
 
+/** Finished since you last read it on any device: the rule T3's own apps use for a new reply. */
+export function isUnread(t: Pick<ThreadShell, 'status' | 'lastVisitedAt' | 'latestRunCompletedAt' | 'latestRunQuiet'>): boolean {
+  if (!t.lastVisitedAt || !t.latestRunCompletedAt || t.latestRunQuiet) return false
+  if (t.status === 'interrupted' || t.status === 'cancelled') return false
+  return Date.parse(t.latestRunCompletedAt) > Date.parse(t.lastVisitedAt)
+}
+
 /**
  * Shown on the glasses: pinned and not settled, snoozed, archived or deleted (T3's rules: settled is
  * `settledOverride === 'settled'`, snoozed is `snoozedUntil` in the future). Subagent children never show.
@@ -58,6 +65,7 @@ export function toPinned(t: ThreadShell, projects: Map<string, string>, machine:
       status: effectiveStatus(t),
       needsInput: t.pendingRuntimeRequest !== null,
       updatedAt: t.updatedAt,
+      ...(t.lastVisitedAt === undefined ? {} : { unread: isUnread(t) }),
       runStartedAt: isBusy(effectiveStatus(t)) ? t.activityRunStartedAt ?? null : null,
       ...(t.createdBy === 'agent' ? { byAgent: true } : {}),
       ...(t.group ? { group: { id: t.group.id, name: t.group.name }, createdAt: t.createdAt } : {}),

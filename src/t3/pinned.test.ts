@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { askingFirst, pinnedThreads } from './pinned'
+import { askingFirst, isUnread, pinnedThreads } from './pinned'
 import type { ShellSnapshot, ThreadShell } from './types'
 
 const t = (id: string, over: Partial<ThreadShell> = {}): ThreadShell => ({
@@ -8,6 +8,20 @@ const t = (id: string, over: Partial<ThreadShell> = {}): ThreadShell => ({
   pendingRuntimeRequest: null, lineage: { relationshipToParent: null }, ...over,
 })
 const snap = (threads: ThreadShell[]): ShellSnapshot => ({ threads, projects: [{ id: 'p1', title: 'App' }] })
+
+describe('isUnread', () => {
+  const run = { status: 'completed' as const, lastVisitedAt: '2026-01-01T10:00:00Z', latestRunCompletedAt: '2026-01-01T10:05:00.000Z' }
+  it('is a run that finished after you last read the thread', () => {
+    expect(isUnread(run)).toBe(true)
+    expect(isUnread({ ...run, lastVisitedAt: '2026-01-01T10:05:00Z' })).toBe(false)
+  })
+  it('is not a thread never opened, never finished, stopped, or a quiet scheduled run', () => {
+    expect(isUnread({ ...run, lastVisitedAt: null })).toBe(false)
+    expect(isUnread({ ...run, latestRunCompletedAt: null })).toBe(false)
+    expect(isUnread({ ...run, status: 'interrupted' })).toBe(false)
+    expect(isUnread({ ...run, latestRunQuiet: true })).toBe(false)
+  })
+})
 
 describe('pinnedThreads', () => {
   it('keeps only pinned, live, top-level threads', () => {

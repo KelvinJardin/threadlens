@@ -253,6 +253,10 @@ export class GlassesController {
   private undoSettle: { machineId: string; threadId: string; until: number } | null = null
   private renderTimer: ReturnType<typeof setTimeout> | undefined
   private seen: Record<string, string> = {}
+  /** False only while the glasses say they are off your head. A gesture proves otherwise: wear detection can be off. */
+  private worn = true
+  /** Something else has the display: a notification, or the Even menu. */
+  private covered = false
   private rendering: Promise<void> = Promise.resolve()
   /** A hands-free recording: started from the menu, so it keeps going after the touchpad is released. */
   private latched = false
@@ -359,6 +363,11 @@ export class GlassesController {
     swipes.reset()
     try { this.seen = JSON.parse((await this.store.get(SEEN_KEY)) ?? '{}') } catch { this.seen = {} }
     this.bridge.onEvenHubEvent(event => this.onEvent(event))
+    this.bridge.onDeviceStatusChanged(status => {
+      if (typeof status.isWearing !== 'boolean') return
+      this.worn = status.isWearing
+      this.readCurrent()
+    })
     this.fleet.subscribe(state => void this.onFleet(state))
     this.fleet.setOpenHandler((machineId, threadId) => this.openFromPhone(machineId, threadId))
     speaker.onChange(() => this.onSpeaker())
@@ -386,6 +395,7 @@ export class GlassesController {
     if (this.screen === 'thread' && this.current) {
       const fresh = this.machineOf(this.current)?.thread(this.current.id)
       if (fresh) this.current = fresh
+      this.readCurrent()
       return this.scheduleRender()
     }
     // Answering or composing is not interrupted by the feed changing underneath it.
@@ -422,7 +432,21 @@ export class GlassesController {
   }
   private get threads(): PinnedThread[] { return this.order.threads }
 
-  private unread = (thread: PinnedThread) => thread.updatedAt > (this.seen[keyOf(thread)] ?? '')
+  /**
+   * T3 knows what you have read on every device. The list kept on this phone is for servers that do not
+   * say, and for a read-only pairing, which cannot tell T3 what was read here.
+   */
+  private unread = (thread: PinnedThread) => {
+    if (thread.unread !== undefined && this.machineOf(thread)?.canOperateTasks) return thread.unread
+    return thread.unread !== false && thread.updatedAt > (this.seen[keyOf(thread)] ?? '')
+  }
+
+  /** The open thread's newest reply is read, if you can see it: not with the glasses off or something on top. */
+  private readCurrent(opened = false) {
+    if (!this.current || (this.screen !== 'thread' && this.screen !== 'answer')) return
+    this.markSeen(this.machineOf(this.current)?.thread(this.current.id) ?? this.current)
+    if (this.worn && !this.covered) this.machineOf(this.current)?.visit(this.current.id, opened)
+  }
 
   private markSeen(thread: PinnedThread) {
     // Called for every piece of a streaming reply; only a change is worth the phone's storage.
@@ -1238,7 +1262,7 @@ export class GlassesController {
     this.live = emptyLive()
     this.scroll = initialScroll()
     this.notice = ''
-    this.markSeen(thread)
+    this.readCurrent(true)
     this.openThread = machine.openThread(thread.id, live => {
       this.live = live
       if (this.autoAnswer && this.screen === 'thread' && live.sequence) {
@@ -1253,7 +1277,7 @@ export class GlassesController {
         void this.closeAnswer('Answered somewhere else.')
         return
       }
-      if (this.current) this.markSeen(this.machineOf(this.current)?.thread(this.current.id) ?? this.current)
+      this.readCurrent()
       this.scheduleRender()
     })
     if (machine.canOperateTasks) {
@@ -2395,6 +2419,9 @@ export class GlassesController {
       return
     }
     if (!any(T.FOREGROUND_ENTER_EVENT) && !any(T.FOREGROUND_EXIT_EVENT)) this.jumpUntil = 0
+    if (any(T.FOREGROUND_EXIT_EVENT)) this.covered = true
+    else if (any(T.FOREGROUND_ENTER_EVENT)) { this.covered = false; this.readCurrent() }
+    else if (event.menuItemClickEvent || event.textEvent || event.listEvent || sys === T.CLICK_EVENT || sys === T.DOUBLE_CLICK_EVENT || sys === T.LONG_PRESS_EVENT) this.worn = true
     // The glasses' own menu (tap, then long press).
     if (event.menuItemClickEvent) {
       const item = event.menuItemClickEvent.itemID ?? -1

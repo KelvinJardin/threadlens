@@ -2,7 +2,7 @@ import * as sdk from '@evenrealities/even_hub_sdk'
 import type { EvenHubEvent } from '@evenrealities/even_hub_sdk'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FakeAudio } from '../../test/fakeAudio'
-import { speech } from '../../test/t3Server'
+import { NOW, shellThread, speech, t3Server } from '../../test/t3Server'
 import { speaker } from '../audio/speaker'
 import { Fleet } from '../fleet'
 import type { Net } from '../net'
@@ -18,11 +18,13 @@ const T = sdk.OsEventTypeList
 interface TextBox { containerName?: string; content?: string }
 interface PageDraw { textObject?: TextBox[]; menuObject?: { menuItems?: Array<{ itemID?: number; itemName?: string }> } }
 
-async function glasses({ demo = true, settings = {} as Partial<NewThreadSettings> } = {}) {
+/** `server`: a paired T3 server to use instead of the demo. */
+async function glasses({ server, demo = !server, settings = {} as Partial<NewThreadSettings> }: { server?: ReturnType<typeof t3Server>; demo?: boolean; settings?: Partial<NewThreadSettings> } = {}) {
   const data = new Map<string, string>()
+  if (server) data.set('t3g2.machines', JSON.stringify([{ id: 'box', label: 'Box', session: server.session }]))
   const store = { get: async (k: string) => data.get(k) ?? null, set: async (k: string, v: string) => void data.set(k, v), remove: async (k: string) => void data.delete(k) }
   const fetch = vi.fn(async () => { throw new Error('The demo must not use the network') })
-  const fleet = new Fleet({ fetch, WebSocket, inEven: false } as unknown as Net, store, 'test')
+  const fleet = new Fleet(server?.net ?? { fetch, WebSocket, inEven: false } as unknown as Net, store, 'test')
   await fleet.init()
   if (demo) await fleet.startDemo()
   await fleet.updateSettings(settings)
@@ -35,7 +37,9 @@ async function glasses({ demo = true, settings = {} as Partial<NewThreadSettings
     for (const box of page.textObject ?? []) boxes.set(box.containerName!, box.content ?? '')
     menu = page.menuObject?.menuItems ?? []
   }
+  let wear: (status: { isWearing?: boolean }) => void = () => {}
   const bridge = {
+    onDeviceStatusChanged: (fn: typeof wear) => { wear = fn; return () => {} },
     onEvenHubEvent: (fn: typeof handler) => { handler = fn; return () => {} },
     createStartUpPageContainer: async (page: PageDraw) => { show(page); return 0 },
     rebuildPageContainer: async (page: PageDraw) => { show(page); return true },
@@ -76,6 +80,9 @@ async function glasses({ demo = true, settings = {} as Partial<NewThreadSettings
     },
     /** Something else takes the glasses screen, or gives it back. */
     system: (eventType: number) => send({ sysEvent: { eventType } }),
+    async worn(isWearing?: boolean) { wear({ isWearing }); await wait(400) },
+    /** A notification comes over the app, or goes away. */
+    covered: (on: boolean) => send({ sysEvent: { eventType: on ? T.FOREGROUND_EXIT_EVENT : T.FOREGROUND_ENTER_EVENT } }),
     press: () => send({ sysEvent: { eventType: T.LONG_PRESS_EVENT } }),
     release: () => send({ sysEvent: { eventType: T.LONG_PRESS_RELEASE_EVENT } }),
     speak: () => send({ audioEvent: { audioPcm: speech() } }),
@@ -234,6 +241,81 @@ describe('getting around', () => {
     await g.press()
     await g.release()
     expect(g.text('selected')).toContain('New thread')
+  })
+})
+
+describe('what you have read', () => {
+  const at = (minutes: number) => new Date(Date.parse(NOW) + minutes * 60_000).toISOString()
+  const read = { updatedAt: at(-5), latestRunCompletedAt: at(-5), lastVisitedAt: at(-1) }
+  const replied = (minutes: number) => ({ updatedAt: at(minutes), latestRunCompletedAt: at(minutes) })
+
+  async function paired(scope?: string) {
+    const server = t3Server()
+    if (scope) server.session.scope = scope
+    server.threads.splice(0, 2, shellThread('a', { title: 'Fix login', ...read }), shellThread('b', { title: 'Add search', ...read, ...replied(-0.5) }))
+    server.bodies.a = server.bodies.b = { snapshotSequence: 5, projection: { messages: [], visibleTurnItems: [] } }
+    const g = await glasses({ server })
+    const push = async (id: string, extra: object) => {
+      const i = server.threads.findIndex(t => t.id === id)
+      server.threads[i] = { ...server.threads[i], ...extra }
+      server.push('orchestration.subscribeShell', { kind: 'thread.updated', thread: server.threads[i] })
+      await g.wait(400)
+    }
+    await g.wait(400)
+    server.push('orchestration.subscribeShell', { kind: 'snapshot', snapshot: { snapshotSequence: 2, threads: server.threads, projects: server.projects } })
+    await g.wait(400)
+    const line = (title: string) => `${g.text('body')}\n${g.text('selected')}`.split('\n').find(l => l.includes(title))!
+    const visits = () => server.commands().filter(c => c.type === 'thread.visit')
+    return { g, server, push, line, visits }
+  }
+
+  it('follows T3: read on another device is read here, and marked unread there is unread here', async () => {
+    const { line, push } = await paired()
+    expect(line('Fix login')).toContain('○')
+    expect(line('Add search')).toContain('●')
+    await push('b', { lastVisitedAt: at(0) })
+    expect(line('Add search')).toContain('○')
+    await push('a', { lastVisitedAt: at(-6) })
+    expect(line('Fix login')).toContain('●')
+  })
+
+  it('tells T3 when you open a thread, and again when a reply finishes in front of you', async () => {
+    const { g, line, push, visits } = await paired()
+    await g.open('Add search')
+    expect(visits()).toEqual([{ type: 'thread.visit', threadId: 'b', visitedAt: at(-0.5), opened: true }])
+    await push('b', replied(1))
+    expect(visits().slice(1)).toEqual([{ type: 'thread.visit', threadId: 'b', visitedAt: at(1) }])
+    // Marked unread on the desktop while it is open here: that stands.
+    await push('b', { lastVisitedAt: at(0) })
+    expect(visits()).toHaveLength(2)
+    await g.doubleTap()
+    expect(line('Add search')).toContain('●')
+  })
+
+  it('leaves a reply unread while the glasses are off or something covers it, until you look', async () => {
+    const { g, push, visits } = await paired()
+    await g.open('Add search')
+    await g.worn(false)
+    await push('b', replied(1))
+    expect(visits()).toHaveLength(1)
+    await g.worn() // a battery change says nothing about wearing
+    expect(visits()).toHaveLength(1)
+    await g.worn(true)
+    expect(visits()).toHaveLength(2)
+    await g.covered(true)
+    await push('b', replied(2))
+    expect(visits()).toHaveLength(2)
+    await g.covered(false)
+    expect(visits()).toHaveLength(3)
+  })
+
+  it('keeps its own marks with a read-only pairing, which cannot tell T3', async () => {
+    const { g, line, visits } = await paired('orchestration:read')
+    expect(line('Fix login')).toContain('○')
+    await g.open('Add search')
+    await g.doubleTap()
+    expect(line('Add search')).toContain('○')
+    expect(visits()).toEqual([])
   })
 })
 
