@@ -48,6 +48,7 @@ function setup(sendDelay = 3, transcribe: () => Promise<string | null> = async (
     id,
     record: { id, label },
     thread: (threadId: string) => (id === 'm1' ? threads.get(threadId) : undefined),
+    shell: { threads: new Map() },
     openThread: () => ({ close() {} }),
     projects: () => projects,
     config: () => Promise.reject(new Error('offline')),

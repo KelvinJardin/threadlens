@@ -2,6 +2,20 @@ export type ThreadStatus =
   | 'idle' | 'preparing' | 'queued' | 'starting' | 'running' | 'waiting'
   | 'completed' | 'interrupted' | 'failed' | 'cancelled' | 'rolled_back'
 
+/** A pull request T3 links to a thread. `snapshot` is null until T3 has asked the host about it. */
+export interface PullRequestLink {
+  number: number
+  /** `stack-dismissed` marks one the user removed from the thread. */
+  source?: string
+  snapshot?: {
+    state: string
+    isDraft?: boolean | null
+    checksState?: string | null
+    reviewDecision?: string | null
+    mergeability?: string | null
+  } | null
+}
+
 export interface ThreadShell {
   id: string
   projectId: string
@@ -21,6 +35,7 @@ export interface ThreadShell {
   activityRunStatus?: string | null
   settledOverride?: 'settled' | 'active' | null
   snoozedUntil?: string | null
+  pullRequests?: PullRequestLink[]
   lineage: { relationshipToParent?: string | null }
 }
 
