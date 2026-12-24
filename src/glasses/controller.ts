@@ -36,7 +36,8 @@ import { contentChanged, initialScroll, jumpToBottom, scrollNewer, scrollOlder, 
 import { swipes } from './swipes'
 import { ALL, asks, CARD_ROWS, cardDots, cardIds, cardLines, NEEDS, sideLines, spread } from './cards'
 import { placeSquares, SQUARE_PITCH } from './pixels'
-import { fitMenu, listActionItems, listMenu, MENU_SETTLE, MENU_SNOOZE, MENU_STOP, MENU_UNDO_SETTLE, settleItem, stopItem, undoItem } from './menus'
+import { menuItems, MENU_NAMES, type MenuKey, type MenuName } from './menuOrder'
+import { fitMenu, lastPickFirst, listActionItems, listMenu, MENU_SETTLE, MENU_SNOOZE, MENU_STOP, MENU_UNDO_SETTLE, settleItem, sortMenu, stopItem, undoItem } from './menus'
 import { snoozeUntilTomorrow } from '../t3/threadActions'
 
 type Sdk = typeof import('@evenrealities/even_hub_sdk')
@@ -129,6 +130,13 @@ const MENU_READ_LATEST = 70
 const MENU_READ_HERE = 71
 const MENU_STOP_READING = 72
 const MENU_AUTO_READ = 73
+/** What is at hand right now keeps its place at the top of the menu, and is not remembered as the last pick. */
+const MENU_URGENT = new Set([MENU_CANCEL_SEND, MENU_SEND_NOW, MENU_DISCARD, MENU_ALLOW, MENU_DENY, MENU_OPEN_ALERT, MENU_UNDO_SETTLE, MENU_STOP_READING])
+const MENU_KEYS: Partial<Record<number, MenuKey>> = {
+  [MENU_SETTLE]: 'settle', [MENU_SNOOZE]: 'snooze', [MENU_PIN]: 'pin', [MENU_STOP]: 'stop', [MENU_RECORD]: 'record',
+  [MENU_TASK_RUN]: 'runTask', [MENU_TASK_PAUSE]: 'pauseTask', [MENU_PAGE_REFRESH]: 'updatePage', [MENU_REFRESH]: 'refresh', [MENU_NEW_PAGE]: 'newPage',
+  [MENU_READ_LATEST]: 'readLatest', [MENU_READ_HERE]: 'readHere', [MENU_AUTO_READ]: 'autoRead',
+}
 
 /** A picture on a page: a PNG for the glasses' image container. */
 interface ImageSlot { /** Text can stand in for it if the glasses refuse it. */ optional?: boolean; key: string; x: number; y: number; w: number; h: number; png: Uint8Array }
@@ -237,6 +245,9 @@ export class GlassesController {
   private suggestion: Suggestion | null = null
   /** The suggestion in the menu now. A new one gets a new id, so a menu opened before it cannot send it. */
   private suggested = { id: MENU_SUGGEST, text: '' }
+  /** The menu item picked last on each kind of screen, and the menu now on offer. */
+  private lastPicks = new Map<string, [number, string]>()
+  private offered: { kind: string; menu: Array<[number, string]> } = { kind: '', menu: [] }
   private scroll: ScrollState = initialScroll()
   private recorder: Recorder
   private sending = false
@@ -428,6 +439,45 @@ export class GlassesController {
     void this.store.set(SEEN_KEY, JSON.stringify(this.seen))
   }
 
+  /** The menu in the order set on the phone, with the last pick on top if that is on. */
+  private arrangeMenu(layout: string, menu: Array<[number, string]>) {
+    const [first, page] = layout.split(':')
+    const kind = first === 'page' ? page : first
+    const { menuOrder, lastPickFirst: lastOnTop } = this.fleet.state.settings
+    const name = MENU_NAMES.find((n): n is MenuName => n === kind)
+    const items = name && menuOrder[name] ? menuItems(name, menuOrder) : undefined
+    if (items || lastOnTop) {
+      menu = sortMenu(menu, id => {
+        if (MENU_URGENT.has(id)) return -1
+        if (!items) return 0
+        const key = this.menuKey(id)
+        return key && items.includes(key) ? items.indexOf(key) : items.length
+      })
+    }
+    if (lastOnTop) menu = lastPickFirst(menu, this.lastPicks.get(kind), MENU_URGENT)
+    this.offered = { kind, menu }
+    return menu
+  }
+
+  /** What a menu item is called in the order set on the phone. */
+  private menuKey(id: number): MenuKey | undefined {
+    if (id >= MENU_PAGE && id < MENU_QUICK) {
+      const page = this.pages[id - MENU_PAGE]
+      return isThreadPage(page) ? 'ownPages' : `page:${page}` as MenuKey
+    }
+    if (id >= MENU_QUICK && id < MENU_SUGGEST) return 'quick'
+    if (id >= MENU_SUGGEST && id < MENU_SUGGEST + SUGGEST_IDS) return 'suggestion'
+    if (id >= MENU_OPEN_WAITING && id < MENU_OPEN_WAITING + WAITING_IDS) return 'openWaiting'
+    return MENU_KEYS[id]
+  }
+
+  /** Not Stop, a quick reply or the suggestion: they cannot be undone, so must not be what a quick second tap lands on. */
+  private rememberPick(id: number) {
+    const picked = this.offered.menu.find(([item]) => item === id)
+    const sends = ['quick', 'suggestion'].includes(this.menuKey(id) ?? '')
+    if (picked && id !== MENU_STOP && !sends && !MENU_URGENT.has(id)) this.lastPicks.set(this.offered.kind, picked)
+  }
+
   // --- drawing -----------------------------------------------------------------------------
 
   /**
@@ -441,9 +491,14 @@ export class GlassesController {
     if (menu) {
       const ids = new Set<number>()
       menu = menu.filter(([id]) => (ids.has(id) ? false : (ids.add(id), true))).slice(0, 10).map(([id, name]) => [id, menuLabel(name)])
+      menu = this.arrangeMenu(nextLayout, menu)
     }
     // The menu and the pictures' places are only applied when the page is rebuilt, so a change there is a new layout.
-    const signature = `${nextLayout}|${menu ? menu.map(([id, name]) => `${id}=${name}`).join(',') : ''}|${images.map(i => [i.x, i.y, i.w, i.h].join()).join(';')}`
+    // Except for its order: the glasses open the menu where you left it until the page is rebuilt, so a last
+    // pick that moves up waits for a rebuild that is needed anyway.
+    const { menuOrder, lastPickFirst: lastOnTop } = this.fleet.state.settings
+    const items = menu ? `${JSON.stringify(menuOrder)}${lastOnTop}${menu.map(([id, name]) => `${id}=${name}`).sort().join(',')}` : ''
+    const signature = `${nextLayout}|${items}|${images.map(i => [i.x, i.y, i.w, i.h].join()).join(';')}`
     // Past the container limit the firmware rejects the whole page and keeps showing the old one, so
     // shed the least important layers instead.
     const boxes = [...nextBoxes]
@@ -2338,6 +2393,7 @@ export class GlassesController {
     // The glasses' own menu (tap, then long press).
     if (event.menuItemClickEvent) {
       const item = event.menuItemClickEvent.itemID ?? -1
+      this.rememberPick(item)
       if (item === MENU_CANCEL_SEND) {
         if (this.hold) this.hold.cancel()
         // The hold of tap-then-hold has usually cancelled it already; keep that notice.

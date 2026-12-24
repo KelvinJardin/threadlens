@@ -1,5 +1,6 @@
 import { DEFAULT_SEND_DELAY, normalizeSendDelay } from './audio/hold'
 import { DEFAULT_RECORD_LIMIT, DEFAULT_VOICE_PROMPT, OLD_VOICE_PROMPTS, RECORD_LIMITS } from './config'
+import { normalizeMenuOrder, type MenuOrder } from './glasses/menuOrder'
 import type { Store } from './t3/session'
 
 export type RuntimeMode = 'approval-required' | 'auto-accept-edits' | 'auto' | 'full-access'
@@ -45,6 +46,10 @@ export interface NewThreadSettings {
   dashboardActions: boolean
   /** Show limits that belong to one model (like "Weekly · Fable") on the Usage page, dashboard and in warnings. */
   perModelLimits: boolean
+  /** The order of the glasses' menus, for the ones you changed. */
+  menuOrder: MenuOrder
+  /** The menu item picked last comes first the next time. */
+  lastPickFirst: boolean
   /**
    * Replies read aloud on the phone (and so its Bluetooth headphones), made by the T3 server. This is
    * the setup for machines that have none of their own in `readAloudByMachine`.
@@ -303,6 +308,8 @@ export const DEFAULT_SETTINGS: NewThreadSettings = {
   quickReplies: DEFAULT_QUICK_REPLIES,
   dashboardActions: true,
   perModelLimits: true,
+  menuOrder: {},
+  lastPickFirst: false,
   readAloud: DEFAULT_READ_ALOUD,
   readAloudByMachine: {},
   readAloudMachine: '',
@@ -340,6 +347,8 @@ export function normalizeSettings(raw: unknown): NewThreadSettings {
     quickReplies: normalizeQuickReplies(o.quickReplies),
     dashboardActions: typeof o.dashboardActions === 'boolean' ? o.dashboardActions : true,
     perModelLimits: typeof o.perModelLimits === 'boolean' ? o.perModelLimits : true,
+    menuOrder: normalizeMenuOrder(o.menuOrder),
+    lastPickFirst: o.lastPickFirst === true,
     readAloud: normalizeReadAloud(o.readAloud),
     readAloudByMachine: Object.fromEntries(Object.entries(o.readAloudByMachine && typeof o.readAloudByMachine === 'object' ? o.readAloudByMachine : {})
       .slice(0, 20).map(([id, r]) => [id.slice(0, 200), normalizeReadAloud(r)])),

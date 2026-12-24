@@ -254,6 +254,84 @@ describe('menus', () => {
   })
 })
 
+describe('the menu remembers the last pick', () => {
+  it('puts it at the top on that kind of screen only, but not a reply that sends', async () => {
+    const g = await glasses({ settings: { lastPickFirst: true } })
+    await g.pick('Usage')
+    await g.doubleTap()
+    expect(g.menu()[0]).toBe('Usage')
+    await g.open('Fix flaky checkout')
+    expect(g.menu()[0]).toBe('Record hands-free')
+    await g.pick('Continue')
+    await g.wait(5000)
+    expect(g.menu()[0]).toBe('Record hands-free')
+  })
+
+  it('leaves an alert above it', async () => {
+    const g = await glasses({ settings: { lastPickFirst: true, alerts: { needsYou: true, finished: true, failed: true, pageUpdated: true, limitPercent: 0 } as never } })
+    await g.pick('PRs & deploys')
+    await g.pick('Update this page')
+    await g.wait(5000)
+    await g.demo().sendText({ id: 'd3', status: 'completed' }, 'One more change')
+    await g.wait(6000)
+    expect(g.menu()[0]).toMatch(/^Open: /)
+    expect(g.menu()[1]).toBe('Update this page')
+  })
+
+  it('or keeps the order set on the phone, if that is off', async () => {
+    const g = await glasses({ settings: { lastPickFirst: false, menuOrder: { thread: ['pin', 'suggestion', 'quick', 'settle', 'record', 'stop'], list: ['page:usage', 'newPage', 'settle', 'snooze', 'pin', 'page:dashboard', 'page:tasks', 'ownPages'] } } })
+    expect(g.menu().slice(0, 2)).toEqual(['Usage', 'New page by voice'])
+    await g.open('Fix flaky checkout')
+    // Open a thread waiting on you is not in the order saved, so it keeps its place after Stop.
+    const order = ['Unpin thread', 'Continue', 'Ship it', 'Explain briefly', 'Stop and summarize', 'Settle', 'Record hands-free', 'Stop', 'Open: Migrate billing to v2 API']
+    expect(g.menu()).toEqual(order)
+    await g.pick('Continue')
+    await g.wait(5000)
+    // The run has ended by now, and Stop with it.
+    expect(g.menu()).toEqual(order.filter(item => item !== 'Stop'))
+  })
+
+  it('leaves what is urgent on top', async () => {
+    const g = await glasses({ settings: { lastPickFirst: false, menuOrder: { list: ['newPage', 'page:usage', 'settle', 'snooze', 'pin', 'page:dashboard', 'page:tasks', 'ownPages'] } } })
+    await g.choose('Release notes')
+    await g.pick('Settle')
+    expect(g.menu().slice(0, 2)).toEqual(['Undo settle', 'New page by voice'])
+  })
+
+  it('does not rebuild the page just to move it, as that makes the glasses forget where the menu was', async () => {
+    const g = await glasses({ settings: { lastPickFirst: true } })
+    await g.pick('Usage')
+    const before = g.menu()
+    const rebuild = vi.spyOn(g.bridge, 'rebuildPageContainer')
+    await g.pick('Refresh')
+    await g.wait(5000)
+    expect(rebuild).not.toHaveBeenCalled()
+    expect(g.menu()).toEqual(before)
+    // An order set on the phone shows at once.
+    await g.fleet.updateSettings({ menuOrder: { usage: ['page:tasks', 'page:pinned', 'page:dashboard', 'ownPages', 'refresh'] } })
+    await g.wait(2000)
+    expect(g.menu().slice(0, 2)).toEqual(['Refresh', 'Scheduled tasks'])
+    await g.doubleTap()
+    await g.pick('Usage')
+    expect(g.menu()[0]).toBe('Refresh')
+  })
+
+  it('never puts Stop there', async () => {
+    const g = await glasses({ settings: { lastPickFirst: true } })
+    await g.open('Fix flaky checkout')
+    await g.pick('Stop')
+    await g.wait(5000)
+    expect(g.menu()[0]).not.toBe('Stop')
+  })
+
+  it('keeps the read-aloud items in their place in an order set on the phone', async () => {
+    const g = await glasses({ settings: { readAloud: { ...DEFAULT_SETTINGS.readAloud, enabled: true }, menuOrder: { thread: ['record', 'stop', 'readLatest', 'readHere', 'autoRead', 'suggestion', 'quick', 'pin', 'settle'] } } })
+    await g.open('Fix flaky checkout')
+    // A thread waiting on you, new since the order was saved, keeps its place after Stop.
+    expect(g.menu().slice(0, 6)).toEqual(['Record hands-free', 'Stop', 'Open: Migrate billing to v2 API', 'Read latest reply', 'Read from here', 'Turn on auto-read'])
+  })
+})
+
 describe('answering the agent', () => {
   it('sends an approval with one tap on the chosen option', async () => {
     const g = await glasses()
