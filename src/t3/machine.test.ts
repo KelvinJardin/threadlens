@@ -195,6 +195,41 @@ describe('sending', () => {
     expect(server.commands().every(c => c.threadId === 'a')).toBe(true)
   })
 
+  it('marks a thread read, and tries again later if the server missed it', async () => {
+    const { server, machine } = setup()
+    const before = '2026-12-22T09:00:00.000Z'
+    server.threads[0] = shellThread('a', { latestRunCompletedAt: NOW, lastVisitedAt: before })
+    machine.start()
+    await settle()
+    const working = server.handlers['orchestration.dispatchCommand']
+    server.handlers['orchestration.dispatchCommand'] = () => { throw new Error('busy') }
+    expect(machine.thread('a')!.unread).toBe(true)
+    machine.visit('a')
+    expect(machine.thread('a')!.unread).toBe(false)
+    await settle()
+    expect(machine.thread('a')!.unread).toBe(true)
+
+    server.handlers['orchestration.dispatchCommand'] = working
+    machine.visit('a')
+    expect(server.commands()).toHaveLength(1)
+    await settle(10_000)
+    machine.visit('a')
+    machine.visit('a')
+    await settle()
+    expect(server.commands().slice(1)).toEqual([{ type: 'thread.visit', threadId: 'a', visitedAt: NOW }])
+    expect(machine.thread('a')!.unread).toBe(false)
+  })
+
+  it('says nothing about reading to a server that does not keep it', async () => {
+    const { server, machine } = setup()
+    machine.start()
+    await settle()
+    machine.visit('a', true)
+    await settle()
+    expect(server.commands()).toEqual([])
+    expect(machine.thread('a')).not.toHaveProperty('unread')
+  })
+
   it("passes on the server's reason when it refuses", async () => {
     const { server, machine } = setup()
     server.handlers['orchestration.dispatchCommand'] = () => { throw new Error('Thread is archived') }

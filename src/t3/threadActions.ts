@@ -41,6 +41,11 @@ export function stopCommand(threadId: string) {
   return { type: 'thread.stop' as const, commandId: uuid(), threadId }
 }
 
+/** Marks a thread read up to `visitedAt`, for every device. `opened`: you opened it, rather than it changing in view. */
+export function visitCommand(threadId: string, visitedAt: string, opened: boolean) {
+  return { type: 'thread.visit' as const, commandId: uuid(), threadId, visitedAt, ...(opened ? { opened } : {}) }
+}
+
 function dispatch(net: Net, session: Session, command: object) {
   if (!canOperate(session)) throw new ReadOnlyError()
   return rpc(net, session, 'orchestration.dispatchCommand', command)
@@ -60,6 +65,10 @@ export function snoozeThread(net: Net, session: Session, threadId: string, snooz
 
 export function unsnoozeThread(net: Net, session: Session, threadId: string) {
   return dispatch(net, session, unsnoozeCommand(threadId))
+}
+
+export function visitThread(net: Net, session: Session, threadId: string, visitedAt: string, opened: boolean) {
+  return dispatch(net, session, visitCommand(threadId, visitedAt, opened))
 }
 
 export function stopThread(net: Net, session: Session, threadId: string) {

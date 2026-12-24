@@ -14,7 +14,11 @@ export interface ThreadShell {
   updatedAt: string
   archivedAt: string | null
   deletedAt: string | null
+  /** When you last read it, on any device. Missing from servers that do not keep it; null when never. */
   lastVisitedAt?: string | null
+  latestRunCompletedAt?: string | null
+  /** A scheduled run that finished with nothing to say. */
+  latestRunQuiet?: boolean
   pendingRuntimeRequest: unknown | null
   activityRunStartedAt?: string | null
   /** Status of the run that is live right now. Wins over `status`, which can lag (a steer cancels the old run). */
@@ -59,6 +63,8 @@ export interface PinnedThread {
   status: ThreadStatus
   needsInput: boolean
   updatedAt: string
+  /** T3's own word on whether its last reply is unread. Missing when the server does not keep it. */
+  unread?: boolean
   /** Set while a run is active; drives the live elapsed timer. */
   runStartedAt: string | null
 }
