@@ -13,7 +13,7 @@ Swipe to move, tap to choose and double tap to go back. Tap and then hold to ope
 | Open thread | Use the menu to pin or unpin, settle, or stop an active run. Pinning changes T3’s own pinned list. |
 | New thread | Swipe to choose a project. When several machines are paired, tap to switch between machine and project. Hold to record your request. Start with "In" and a project's name to send it to that project. |
 | Pending question | Tap to open it, swipe through choices, then tap to select. For an approval, read the action before choosing a decision, or hold and say **approve** or **deny**. |
-| Reading history | Swipe back to review older output. Tap to jump to the latest reply. For faster scrolling, select **Display → Each swipe scrolls → A whole screen**. To pass 2 or 3 threads a swipe in the list, use **Display → Each swipe moves**. |
+| Reading history | Swipe back to review older output. Tap to jump to the latest reply. For faster scrolling, select **Display → Each swipe scrolls → A whole screen**. |
 
 ![A dashboard card with two threads that need you](https://raw.githubusercontent.com/astorrer/threadlens/main/assets/screenshots/dashboard.png)
 

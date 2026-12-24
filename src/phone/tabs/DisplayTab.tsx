@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Input } from 'even-toolkit/web/input'
 import type { Fleet, FleetState } from '../../fleet'
-import { CLOCKS, DENSITIES, LIST_FIELDS, LIST_STEPS, SCROLL_BYS, type ClockFormat, type Density, type ListField, type ScrollBy } from '../../settings'
+import { CLOCKS, DENSITIES, LIST_FIELDS, SCROLL_BYS, type ClockFormat, type Density, type ListField, type ScrollBy } from '../../settings'
 import { Row, Section, Select, ToggleRow } from '../ui'
 
 const toggleField = (fields: ListField[], field: ListField, on: boolean): ListField[] =>
@@ -40,9 +40,6 @@ export function DisplayTab({ fleet, state }: { fleet: Fleet; state: FleetState }
         </Row>
         <Row label="Each swipe scrolls" hint="In threads and your own pages.">
           <Select title="Each swipe scrolls" value={s.scrollBy} options={SCROLL_BYS} onValueChange={scrollBy => void fleet.updateSettings({ scrollBy: scrollBy as ScrollBy })} />
-        </Row>
-        <Row label="Each swipe moves" hint="In the thread list.">
-          <Select title="Each swipe moves" value={String(s.listStep)} options={LIST_STEPS.map(o => ({ ...o, value: String(o.value) }))} onValueChange={n => void fleet.updateSettings({ listStep: Number(n) })} />
         </Row>
         <Row label="Clock">
           <Select title="Clock" value={s.clock} options={CLOCKS} onValueChange={clock => void fleet.updateSettings({ clock: clock as ClockFormat })} />

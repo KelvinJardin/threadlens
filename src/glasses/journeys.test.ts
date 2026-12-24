@@ -228,25 +228,6 @@ describe('getting around', () => {
     expect(g.screen()).not.toContain('Platform work')
   })
 
-  it('moves several threads a swipe when set, never onto a heading, and stops at both ends', async () => {
-    const g = await glasses()
-    const titles: string[] = []
-    for (let i = 0; i < 9; i++) { titles.push(g.text('selected')); await g.down() }
-    await g.press()
-    await g.release()
-    await g.fleet.updateSettings({ listStep: 2 })
-    await g.down()
-    expect(g.text('selected')).toBe(titles[2])
-    for (let i = 0; i < 12; i++) { await g.down(); expect(g.text('selected')).not.toBe('') }
-    const last = g.text('selected')
-    await g.fleet.updateSettings({ listStep: 1 })
-    await g.down()
-    expect(g.text('selected')).toBe(last)
-    await g.fleet.updateSettings({ listStep: 3 })
-    for (let i = 0; i < 12; i++) await g.up()
-    expect(g.text('selected')).toContain('New thread')
-  })
-
   it('jumps to the top of the list', async () => {
     const g = await glasses()
     await g.choose('Onboarding')

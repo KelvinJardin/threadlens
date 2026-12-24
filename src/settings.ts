@@ -27,8 +27,6 @@ export interface NewThreadSettings {
   density: Density
   /** What one swipe moves in a thread or a page: a couple of lines, or a whole screen. */
   scrollBy: ScrollBy
-  /** How many rows one swipe moves in the thread list. */
-  listStep: number
   clock: ClockFormat
   /** Shown beside each thread title in the glasses list. */
   listFields: ListField[]
@@ -193,7 +191,6 @@ export type Density = 'comfortable' | 'compact'
 
 export type ScrollBy = 'line' | 'page'
 
-export const LIST_STEPS = [1, 2, 3].map(value => ({ value, label: value === 1 ? '1 thread' : `${value} threads` }))
 export const SCROLL_BYS: Array<{ value: ScrollBy; label: string }> = [
   { value: 'line', label: 'A few lines' },
   { value: 'page', label: 'A whole screen' },
@@ -313,7 +310,6 @@ export const DEFAULT_SETTINGS: NewThreadSettings = {
   reviewBeforeSend: false,
   density: 'comfortable',
   scrollBy: 'line',
-  listStep: 1,
   clock: '12h',
   listFields: DEFAULT_LIST_FIELDS,
   groupByProject: false,
@@ -351,7 +347,6 @@ export function normalizeSettings(raw: unknown): NewThreadSettings {
     reviewBeforeSend: o.reviewBeforeSend === true,
     density: o.density === 'compact' ? 'compact' : 'comfortable',
     scrollBy: o.scrollBy === 'page' ? 'page' : 'line',
-    listStep: LIST_STEPS.some(s => s.value === o.listStep) ? o.listStep as number : 1,
     clock: CLOCKS.some(c => c.value === o.clock) ? (o.clock as ClockFormat) : DEFAULT_SETTINGS.clock,
     listFields: normalizeListFields(o.listFields),
     groupByProject: o.groupByProject === true,
