@@ -23,7 +23,7 @@ When recording finishes, transcription on your paired T3 server can start during
 
 This is off until you turn it on. When a reply is read, its text goes to your paired T3 server, which returns the audio. With a local voice model it stays on that machine. If you choose a cloud voice (Grok, OpenRouter or ElevenLabs), your T3 server sends the text to that provider with the key you saved in T3. The app never contacts the provider or sees the key.
 
-If you also review voice messages before sending, a swipe reads your own message back the same way. The recording is transcribed on your T3 server at that moment, before you decide to send it, and the words go to the voice you chose. The audio of your own messages is not kept on the phone.
+If you also review voice messages before sending, a swipe reads your own message back the same way. The recording is transcribed on your T3 server at that moment, before you decide to send it, and the words go to the voice you chose. The audio of your own message is kept in memory while you review it, so hearing it again does not make it again. It is never saved on the phone, and is dropped once you send or discard the message.
 
 ## Stored on your phone
 

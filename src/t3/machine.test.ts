@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NO_REPLY, NOW, shellThread, speech, t3Server } from '../../test/t3Server'
+import { MemoryStore, SpeechCache } from '../audio/speechCache'
 import { pcm16ToWav } from '../audio/wav'
 import { DEFAULT_SETTINGS } from '../settings'
 import type { ThreadLive } from './activity'
@@ -445,6 +446,8 @@ describe('reading aloud', () => {
     const asked = requests.length
     expect((await machine.speech('Kept', on)).url).toMatch(/^blob:/)
     expect(requests).toHaveLength(asked)
+    // Another cache, like the one for a message under review, is separate.
+    expect((await machine.speech('Kept', on, new SpeechCache(new MemoryStore()))).url).not.toMatch(/^blob:/)
     vi.unstubAllGlobals()
   })
 
