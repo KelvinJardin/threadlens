@@ -35,3 +35,17 @@ export function fitMenu(first: MenuItem[], replies: MenuItem[], last: MenuItem[]
 export function listMenu(alert: MenuItem[], undo: MenuItem[], actions: MenuItem[], pages: MenuItem[], tail: MenuItem[]): MenuItem[] {
   return [...alert, ...undo, ...actions, ...pages, ...tail].slice(0, MENU_LIMIT)
 }
+
+/**
+ * The menu with the item picked last time at the top, where the glasses open it: they cannot be told to
+ * start on another item. Items in `urgent` stay above it. An item is the same one only with the same
+ * label, so "Unpin thread" does not take the place of "Pin thread".
+ */
+export function lastPickFirst(menu: MenuItem[], last: MenuItem | undefined, urgent: ReadonlySet<number>): MenuItem[] {
+  const at = last ? menu.findIndex(([id, name]) => id === last[0] && name === last[1]) : -1
+  if (at < 0) return menu
+  const rest = menu.filter((_, i) => i !== at)
+  const top = rest.findIndex(([id]) => !urgent.has(id))
+  const place = top < 0 ? rest.length : top
+  return [...rest.slice(0, place), menu[at], ...rest.slice(place)]
+}

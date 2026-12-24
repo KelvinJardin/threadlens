@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  fitMenu, listActionItems, listMenu, MENU_LIMIT, MENU_SETTLE, MENU_SNOOZE, MENU_STOP, MENU_UNDO_SETTLE,
+  fitMenu, lastPickFirst, listActionItems, listMenu, MENU_LIMIT, MENU_SETTLE, MENU_SNOOZE, MENU_STOP, MENU_UNDO_SETTLE,
   settleItem, stopItem, undoItem,
 } from './menus'
 
@@ -45,5 +45,21 @@ describe('list menu', () => {
   it('offers no thread actions when nothing is highlighted', () => {
     const menu = listMenu([], [], [], [[20, 'Pinned']], [[7, 'New page by voice']])
     expect(ids(menu)).toEqual([20, 7])
+  })
+})
+
+describe('the last pick', () => {
+  const menu: Array<[number, string]> = [[14, 'Open alert'], [3, 'Record hands-free'], [19, 'Pin thread']]
+  const urgent = new Set([14])
+
+  it('comes first, under what is urgent', () => {
+    expect(lastPickFirst(menu, [19, 'Pin thread'], urgent).map(([id]) => id)).toEqual([14, 19, 3])
+    expect(lastPickFirst(menu.slice(1), [19, 'Pin thread'], urgent).map(([id]) => id)).toEqual([19, 3])
+  })
+
+  it('changes nothing without one, when it is not offered, or when the item now does something else', () => {
+    expect(lastPickFirst(menu, undefined, urgent)).toEqual(menu)
+    expect(lastPickFirst(menu, [6, 'Refresh'], urgent)).toEqual(menu)
+    expect(lastPickFirst(menu, [19, 'Unpin thread'], urgent)).toEqual(menu)
   })
 })

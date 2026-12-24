@@ -32,7 +32,7 @@ import { contentChanged, initialScroll, jumpToBottom, scrollNewer, scrollOlder, 
 import { swipes } from './swipes'
 import { ALL, asks, CARD_ROWS, cardDots, cardIds, cardLines, NEEDS, sideLines, spread } from './cards'
 import { placeSquares, SQUARE_PITCH } from './pixels'
-import { fitMenu, listActionItems, listMenu, MENU_SETTLE, MENU_SNOOZE, MENU_STOP, MENU_UNDO_SETTLE, settleItem, stopItem, undoItem } from './menus'
+import { fitMenu, lastPickFirst, listActionItems, listMenu, MENU_SETTLE, MENU_SNOOZE, MENU_STOP, MENU_UNDO_SETTLE, settleItem, stopItem, undoItem } from './menus'
 import { snoozeUntilTomorrow } from '../t3/threadActions'
 
 type Sdk = typeof import('@evenrealities/even_hub_sdk')
@@ -104,6 +104,8 @@ const MENU_ALLOW = 12
 const MENU_DENY = 13
 const MENU_OPEN_ALERT = 14
 const MENU_PIN = 19
+/** What is at hand right now keeps its place at the top of the menu, and is not remembered as the last pick. */
+const MENU_URGENT = new Set([MENU_CANCEL_SEND, MENU_SEND_NOW, MENU_DISCARD, MENU_ALLOW, MENU_DENY, MENU_OPEN_ALERT, MENU_UNDO_SETTLE])
 
 /** A picture on a page: a PNG for the glasses' image container. */
 interface ImageSlot { /** Text can stand in for it if the glasses refuse it. */ optional?: boolean; key: string; x: number; y: number; w: number; h: number; png: Uint8Array }
@@ -171,6 +173,9 @@ export class GlassesController {
   private suggestion: Suggestion | null = null
   /** The suggestion in the menu now. A new one gets a new id, so a menu opened before it cannot send it. */
   private suggested = { id: MENU_SUGGEST, text: '' }
+  /** The menu item picked last on each kind of screen, and the menu now on offer. */
+  private lastPicks = new Map<string, [number, string]>()
+  private offered: { kind: string; menu: Array<[number, string]> } = { kind: '', menu: [] }
   private scroll: ScrollState = initialScroll()
   private recorder: Recorder
   private sending = false
@@ -344,6 +349,12 @@ export class GlassesController {
     void this.store.set(SEEN_KEY, JSON.stringify(this.seen))
   }
 
+  /** Not Stop: it cannot be undone, so it must not be what a quick second tap lands on. */
+  private rememberPick(id: number) {
+    const picked = this.offered.menu.find(([item]) => item === id)
+    if (picked && id !== MENU_STOP && !MENU_URGENT.has(id)) this.lastPicks.set(this.offered.kind, picked)
+  }
+
   // --- drawing -----------------------------------------------------------------------------
 
   /**
@@ -357,6 +368,9 @@ export class GlassesController {
     if (menu) {
       const ids = new Set<number>()
       menu = menu.filter(([id]) => (ids.has(id) ? false : (ids.add(id), true))).slice(0, 10).map(([id, name]) => [id, menuLabel(name)])
+      const kind = nextLayout.split(':')[0]
+      menu = lastPickFirst(menu, this.lastPicks.get(kind), MENU_URGENT)
+      this.offered = { kind, menu }
     }
     // The menu and the pictures' places are only applied when the page is rebuilt, so a change there is a new layout.
     const signature = `${nextLayout}|${menu ? menu.map(([id, name]) => `${id}=${name}`).join(',') : ''}|${images.map(i => [i.x, i.y, i.w, i.h].join()).join(';')}`
@@ -1914,6 +1928,7 @@ export class GlassesController {
     // The glasses' own menu (tap, then long press).
     if (event.menuItemClickEvent) {
       const item = event.menuItemClickEvent.itemID ?? -1
+      this.rememberPick(item)
       if (item === MENU_CANCEL_SEND) {
         if (this.hold) this.hold.cancel()
         // The hold of tap-then-hold has usually cancelled it already; keep that notice.
