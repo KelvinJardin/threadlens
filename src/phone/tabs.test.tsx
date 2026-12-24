@@ -263,7 +263,7 @@ describe('Glasses menu', () => {
   it('moves an item in the chosen menu, and restores the default', async () => {
     await openTab('Display')
     fireEvent.click(screen.getByRole('switch', { name: 'Last pick first' }))
-    await saved(() => expect(fleet.state.settings.lastPickFirst).toBe(false))
+    await saved(() => expect(fleet.state.settings.lastPickFirst).toBe(true))
     await choose('Order of the menu on', 'Thread list')
     expect(screen.getByLabelText<HTMLButtonElement>('Move Settle up').disabled).toBe(true)
     fireEvent.click(screen.getByLabelText('Move Snooze until tomorrow up'))

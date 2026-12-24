@@ -224,7 +224,7 @@ export const DEFAULT_SETTINGS: NewThreadSettings = {
   dashboardActions: true,
   perModelLimits: true,
   menuOrder: {},
-  lastPickFirst: true,
+  lastPickFirst: false,
 }
 
 const KEY = 't3g2.settings'
@@ -258,7 +258,7 @@ export function normalizeSettings(raw: unknown): NewThreadSettings {
     dashboardActions: typeof o.dashboardActions === 'boolean' ? o.dashboardActions : true,
     perModelLimits: typeof o.perModelLimits === 'boolean' ? o.perModelLimits : true,
     menuOrder: normalizeMenuOrder(o.menuOrder),
-    lastPickFirst: typeof o.lastPickFirst === 'boolean' ? o.lastPickFirst : true,
+    lastPickFirst: o.lastPickFirst === true,
   }
 }
 

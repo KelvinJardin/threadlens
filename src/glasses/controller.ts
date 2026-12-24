@@ -360,10 +360,11 @@ export class GlassesController {
     const kind = first === 'page' ? page : first
     const { menuOrder, lastPickFirst: lastOnTop } = this.fleet.state.settings
     const name = MENU_NAMES.find((n): n is MenuName => n === kind)
-    if (name && menuOrder[name]) {
-      const items = menuItems(name, menuOrder)
+    const items = name && menuOrder[name] ? menuItems(name, menuOrder) : undefined
+    if (items || lastOnTop) {
       menu = sortMenu(menu, id => {
         if (MENU_URGENT.has(id)) return -1
+        if (!items) return 0
         const key = this.menuKey(id)
         return key && items.includes(key) ? items.indexOf(key) : items.length
       })
@@ -384,10 +385,11 @@ export class GlassesController {
     return MENU_KEYS[id]
   }
 
-  /** Not Stop: it cannot be undone, so it must not be what a quick second tap lands on. */
+  /** Not Stop, a quick reply or the suggestion: they cannot be undone, so must not be what a quick second tap lands on. */
   private rememberPick(id: number) {
     const picked = this.offered.menu.find(([item]) => item === id)
-    if (picked && id !== MENU_STOP && !MENU_URGENT.has(id)) this.lastPicks.set(this.offered.kind, picked)
+    const sends = ['quick', 'suggestion'].includes(this.menuKey(id) ?? '')
+    if (picked && id !== MENU_STOP && !sends && !MENU_URGENT.has(id)) this.lastPicks.set(this.offered.kind, picked)
   }
 
   // --- drawing -----------------------------------------------------------------------------

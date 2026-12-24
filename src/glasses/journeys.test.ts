@@ -196,8 +196,8 @@ describe('menus', () => {
 })
 
 describe('the menu remembers the last pick', () => {
-  it('puts it at the top on that kind of screen only', async () => {
-    const g = await glasses()
+  it('puts it at the top on that kind of screen only, but not a reply that sends', async () => {
+    const g = await glasses({ settings: { lastPickFirst: true } })
     await g.pick('Usage')
     await g.doubleTap()
     expect(g.menu()[0]).toBe('Usage')
@@ -205,7 +205,18 @@ describe('the menu remembers the last pick', () => {
     expect(g.menu()[0]).toBe('Record hands-free')
     await g.pick('Continue')
     await g.wait(5000)
-    expect(g.menu()[0]).toBe('Continue')
+    expect(g.menu()[0]).toBe('Record hands-free')
+  })
+
+  it('leaves an alert above it', async () => {
+    const g = await glasses({ settings: { lastPickFirst: true, alerts: { needsYou: true, finished: true, failed: true, pageUpdated: true, limitPercent: 0 } as never } })
+    await g.pick('PRs & deploys')
+    await g.pick('Update this page')
+    await g.wait(5000)
+    await g.demo().sendText({ id: 'd3', status: 'completed' }, 'One more change')
+    await g.wait(6000)
+    expect(g.menu()[0]).toMatch(/^Open: /)
+    expect(g.menu()[1]).toBe('Update this page')
   })
 
   it('or keeps the order set on the phone, if that is off', async () => {
@@ -228,7 +239,7 @@ describe('the menu remembers the last pick', () => {
   })
 
   it('does not rebuild the page just to move it, as that makes the glasses forget where the menu was', async () => {
-    const g = await glasses()
+    const g = await glasses({ settings: { lastPickFirst: true } })
     await g.pick('Usage')
     const before = g.menu()
     const rebuild = vi.spyOn(g.bridge, 'rebuildPageContainer')
@@ -246,7 +257,7 @@ describe('the menu remembers the last pick', () => {
   })
 
   it('never puts Stop there', async () => {
-    const g = await glasses()
+    const g = await glasses({ settings: { lastPickFirst: true } })
     await g.open('Fix flaky checkout')
     await g.pick('Stop')
     await g.wait(5000)
