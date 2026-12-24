@@ -42,8 +42,8 @@ export function sortMenu(menu: MenuItem[], rank: (id: number) => number): MenuIt
 }
 
 /**
- * The menu with the item picked last time at the top, where the glasses open it: they cannot be told to
- * start on another item. Items in `urgent` stay above it. An item is the same one only with the same
+ * The menu with the item picked last time at the top, near where the glasses open it on a new page: they
+ * cannot be told to start on another item. Items in `urgent` stay above it. An item is the same one only with the same
  * label, so "Unpin thread" does not take the place of "Pin thread".
  */
 export function lastPickFirst(menu: MenuItem[], last: MenuItem | undefined, urgent: ReadonlySet<number>): MenuItem[] {
