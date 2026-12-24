@@ -406,7 +406,11 @@ export class GlassesController {
       menu = this.arrangeMenu(nextLayout, menu)
     }
     // The menu and the pictures' places are only applied when the page is rebuilt, so a change there is a new layout.
-    const signature = `${nextLayout}|${menu ? menu.map(([id, name]) => `${id}=${name}`).join(',') : ''}|${images.map(i => [i.x, i.y, i.w, i.h].join()).join(';')}`
+    // Except for its order: the glasses open the menu where you left it until the page is rebuilt, so a last
+    // pick that moves up waits for a rebuild that is needed anyway.
+    const { menuOrder, lastPickFirst: lastOnTop } = this.fleet.state.settings
+    const items = menu ? `${JSON.stringify(menuOrder)}${lastOnTop}${menu.map(([id, name]) => `${id}=${name}`).sort().join(',')}` : ''
+    const signature = `${nextLayout}|${items}|${images.map(i => [i.x, i.y, i.w, i.h].join()).join(';')}`
     // Past the container limit the firmware rejects the whole page and keeps showing the old one, so
     // shed the least important layers instead.
     const boxes = [...nextBoxes]

@@ -47,7 +47,7 @@ function MenuOrderSection({ fleet, state: { settings: s } }: { fleet: Fleet; sta
       action={s.menuOrder[menu] && <ResetButton onClick={reset} />}
       note="Items show only when they apply. Alerts, Allow and Deny, undo and recording controls are always at the top. The glasses show ten items at most; quick replies are left out first."
     >
-      <ToggleRow label="Last pick first" hint="What you chose last on that kind of screen moves to the top, until the app closes. Never Stop." checked={s.lastPickFirst} onChange={lastPickFirst => void fleet.updateSettings({ lastPickFirst })} />
+      <ToggleRow label="Last pick first" hint="What you chose last on that kind of screen moves to the top the next time the glasses redraw it. Never Stop." checked={s.lastPickFirst} onChange={lastPickFirst => void fleet.updateSettings({ lastPickFirst })} />
       <Row label="Order of the menu on">
         <Select title="Order of the menu on" value={menu} options={MENU_OPTIONS} onValueChange={v => setMenu(v as MenuName)} />
       </Row>

@@ -227,6 +227,24 @@ describe('the menu remembers the last pick', () => {
     expect(g.menu().slice(0, 2)).toEqual(['Undo settle', 'New page by voice'])
   })
 
+  it('does not rebuild the page just to move it, as that makes the glasses forget where the menu was', async () => {
+    const g = await glasses()
+    await g.pick('Usage')
+    const before = g.menu()
+    const rebuild = vi.spyOn(g.bridge, 'rebuildPageContainer')
+    await g.pick('Refresh')
+    await g.wait(5000)
+    expect(rebuild).not.toHaveBeenCalled()
+    expect(g.menu()).toEqual(before)
+    // An order set on the phone shows at once.
+    await g.fleet.updateSettings({ menuOrder: { usage: ['page:tasks', 'page:pinned', 'page:dashboard', 'ownPages', 'refresh'] } })
+    await g.wait(2000)
+    expect(g.menu().slice(0, 2)).toEqual(['Refresh', 'Scheduled tasks'])
+    await g.doubleTap()
+    await g.pick('Usage')
+    expect(g.menu()[0]).toBe('Refresh')
+  })
+
   it('never puts Stop there', async () => {
     const g = await glasses()
     await g.open('Fix flaky checkout')
