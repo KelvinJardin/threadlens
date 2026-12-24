@@ -134,10 +134,11 @@ describe('Display', () => {
     await openTab('Display')
     await choose('Density', /compact/i)
     await choose('Each swipe scrolls', /screen/i)
+    await choose('Each swipe moves', '3 threads')
     await choose('Clock', /24/)
     fireEvent.click(screen.getByRole('switch', { name: 'Show per-model limits' }))
     fireEvent.click(screen.getByRole('switch', { name: 'Group by project' }))
-    await saved(() => expect(fleet.state.settings).toMatchObject({ density: 'compact', scrollBy: 'page', clock: '24h', perModelLimits: false, groupByProject: true }))
+    await saved(() => expect(fleet.state.settings).toMatchObject({ density: 'compact', scrollBy: 'page', listStep: 3, clock: '24h', perModelLimits: false, groupByProject: true }))
   })
 
   it('shows the widget key only in builds that contain the widget', async () => {
