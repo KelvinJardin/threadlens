@@ -193,7 +193,7 @@ The bridge can also send pop-ups that show while Thread Lens is closed: a thread
 3. On the phone, open **Alerts → Glasses pop-ups** to choose what to hear about, quiet hours, and whether to show a short summary or only the thread's name.
 4. Send a test: `curl "https://…:8444/notify-test?key=$WIDGET_KEY"`. Add `&all=1` for one of each kind, or `&delay=30` to wait 30 seconds.
 
-If you proxy only `/widget`, also proxy `/notify`. The bridge remembers the phones and their choices in `~/.local/state/thread-lens-bridge/notify.json` (set `NOTIFY_STATE` to move it).
+If you proxy only `/widget`, also proxy `/notify`. Unlike `/widget`, `/notify` does not carry `WIDGET_KEY`: the Even app sends only your phone's Even ID, so anyone who can reach the bridge and knows that ID can read its waiting pop-ups and mark them as seen. Keep the bridge private to your tailnet or VPN, and set `BRIDGE_PATH=/<random>` in `bridge.env` with `VITE_WIDGET_ENDPOINT=https://…:8444/<random>/widget` so every route (including `/notify`) requires that secret path prefix. The bridge remembers the phones, their choices and the pop-ups each one already showed in `~/.local/state/thread-lens-bridge/notify.json` (set `NOTIFY_STATE` to move it).
 
 ## Develop
 

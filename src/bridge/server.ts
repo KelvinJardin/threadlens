@@ -8,6 +8,7 @@
  *   T3_MACHINES   JSON list: [{"label":"desk","origin":"http://127.0.0.1:3773","token":"..."}]
  *                 or, for one machine, T3_ORIGIN, T3_TOKEN and T3_LABEL (default "T3")
  *   PORT, HOST    where to listen (default 127.0.0.1:8790)
+ *   BRIDGE_PATH   optional secret URL prefix (e.g. /<random>); when set, the bridge answers only under it
  *   NOTIFY_STATE  file for the phones allowed glasses notifications
  *                 (default ~/.local/state/thread-lens-bridge/notify.json)
  *
@@ -150,13 +151,22 @@ function keyMatches(given: string, expected: string): boolean {
 const RECIPIENT = 'x-evenhub-recipient-id'
 const recipientOf = (req: IncomingMessage) => String(req.headers[RECIPIENT] ?? '').trim()
 
-/** The small JSON body of a notify POST ({"receivedIds": [...]}); anything else reads as empty. */
-function readBody(req: IncomingMessage): Promise<{ receivedIds?: unknown }> {
+function normalizePrefix(raw: string): string {
+  const trimmed = raw.trim().replace(/^\/+|\/+$/g, '')
+  return trimmed ? `/${trimmed}` : ''
+}
+
+/** The small JSON body of a notify POST ({"receivedIds": [...]}); anything else reads as empty, and null means too big. */
+function readBody(req: IncomingMessage): Promise<{ receivedIds?: unknown } | null> {
   return new Promise(resolve => {
-    let body = ''
-    req.setEncoding('utf8')
-    req.on('data', chunk => { body += chunk; if (body.length > 64_000) req.destroy() })
-    req.on('end', () => { try { resolve(JSON.parse(body) ?? {}) } catch { resolve({}) } })
+    const chunks: Buffer[] = []
+    let size = 0
+    req.on('data', (chunk: Buffer) => {
+      size += chunk.length
+      if (size > 64_000) resolve(null) // the rest is read and dropped
+      else chunks.push(chunk)
+    })
+    req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')) ?? {}) } catch { resolve({}) } })
     req.on('error', () => resolve({}))
   })
 }
@@ -201,16 +211,26 @@ export function main() {
 
   const port = Number(process.env.PORT ?? 8790)
   const host = process.env.HOST ?? '127.0.0.1'
+  const prefix = normalizePrefix(process.env.BRIDGE_PATH ?? '')
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://bridge')
     const send = (status: number, body: unknown) => {
       res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
       res.end(JSON.stringify(body))
     }
+    let path = url.pathname
+    if (prefix) {
+      const expected = `${prefix}/`
+      if (path.length <= expected.length || !keyMatches(path.slice(0, expected.length), expected)) {
+        return send(404, { error: 'not found' })
+      }
+      path = path.slice(prefix.length)
+    }
     // Glasses notifications: the Even app polls with its recipient id, which a keyed widget request vouched for.
-    if (url.pathname === '/notify') {
+    if (path === '/notify') {
       if (req.method !== 'POST') return send(405, { error: 'method not allowed' })
       void readBody(req).then(body => {
+        if (!body) return send(413, { error: 'too large' })
         const recipient = recipientOf(req)
         const notification = notifier.poll(recipient, body.receivedIds)
         const accepted = Array.isArray(body.receivedIds) ? body.receivedIds.length : 0
@@ -223,9 +243,9 @@ export function main() {
     if (req.method !== 'GET') return send(405, { error: 'method not allowed' })
     const authorized = keyMatches(url.searchParams.get('key') ?? '', key)
     // Without the key, /health says only that the bridge is up; machine names stay private.
-    if (url.pathname === '/health') return send(200, authorized ? { ok: true, machines: machines.map(m => ({ label: m.config.label, online: m.online })), notifyPhones: notifier.boundCount } : { ok: true })
+    if (path === '/health') return send(200, authorized ? { ok: true, machines: machines.map(m => ({ label: m.config.label, online: m.online })), notifyPhones: notifier.boundCount } : { ok: true })
     // GET /notify-test?key=...&delay=30 queues a test pop-up for every bound phone.
-    if (url.pathname === '/notify-test') {
+    if (path === '/notify-test') {
       if (!authorized) return send(401, { error: 'bad key' })
       const delay = Math.min(600, Math.max(0, Number(url.searchParams.get('delay') ?? 0) || 0))
       const at = Date.now() + delay * 1000
@@ -233,7 +253,7 @@ export function main() {
       const queued = url.searchParams.get('all') ? notifier.testAll(at) : [notifier.test(at).id]
       return send(200, { queued, phones: notifier.boundCount })
     }
-    if (url.pathname !== '/widget') return send(404, { error: 'not found' })
+    if (path !== '/widget') return send(404, { error: 'not found' })
     if (!authorized) return send(401, { error: 'bad key' })
     if (recipientOf(req) && !notifier.knows(recipientOf(req))) console.log(`notify: linked phone ${recipientOf(req).slice(0, 6)}`)
     notifier.bind(recipientOf(req), parsePrefs(url.searchParams.get('prefs')))
