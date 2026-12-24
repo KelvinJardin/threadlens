@@ -27,6 +27,10 @@ Changing the selected thread on the phone leaves the queued reply addressed to i
 
 On the phone, turn on **Display → Group by project**. Threads that need you come first, then pinned threads, then a heading for each project. Swipes skip the headings. The phone’s list follows the same order.
 
+## Open a T3 group
+
+Threads you grouped in T3 share one row. Tap it to show its threads; double tap inside the group to close it. To list every thread on its own, turn off **Display → Show T3 groups** on the phone.
+
 ## Send T3’s suggestion
 
 In T3, turn on **Settings → Labs → Suggest next prompt**, then reopen Thread Lens. When a thread finishes, the suggestion shows at the bottom. Tap, then hold, and choose **Send: …**.
