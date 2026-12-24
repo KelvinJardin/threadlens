@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { Input } from 'even-toolkit/web/input'
 import type { Fleet, FleetState } from '../../fleet'
 import { CLOCKS, DENSITIES, LIST_FIELDS, SCROLL_BYS, type ClockFormat, type Density, type ListField, type ScrollBy } from '../../settings'
-import { Row, Section, Select, ToggleRow } from '../ui'
+import { MENU_NAMES, menuItemLabel, menuItems, menuTitle, moveItem, type MenuName } from '../../glasses/menuOrder'
+import { ResetButton, Row, Section, Select, ToggleRow } from '../ui'
 
 const toggleField = (fields: ListField[], field: ListField, on: boolean): ListField[] =>
   LIST_FIELDS.map(f => f.value).filter(v => (v === field ? on : fields.includes(v)))
@@ -29,6 +30,41 @@ function WidgetKey({ fleet }: { fleet: Fleet }) {
   )
 }
 
+const MENU_OPTIONS = MENU_NAMES.map(menu => ({ value: menu, label: menuTitle(menu) }))
+
+/** The order of the menu on each kind of screen. */
+function MenuOrderSection({ fleet, state: { settings: s } }: { fleet: Fleet; state: FleetState }) {
+  const [menu, setMenu] = useState<MenuName>('thread')
+  const items = menuItems(menu, s.menuOrder)
+  const move = (key: (typeof items)[number], by: -1 | 1) => void fleet.updateSettings({ menuOrder: moveItem(menu, s.menuOrder, key, by) })
+  const reset = () => {
+    const { [menu]: _, ...others } = s.menuOrder
+    void fleet.updateSettings({ menuOrder: others })
+  }
+  return (
+    <Section
+      label="Glasses menu"
+      action={s.menuOrder[menu] && <ResetButton onClick={reset} />}
+      note="Items show only when they apply. Alerts, Allow and Deny, undo and recording controls are always at the top. The glasses show ten items at most; quick replies are left out first."
+    >
+      <ToggleRow label="Last pick first" hint="What you chose last on that kind of screen moves to the top, until the app closes. Never Stop." checked={s.lastPickFirst} onChange={lastPickFirst => void fleet.updateSettings({ lastPickFirst })} />
+      <Row label="Order of the menu on">
+        <Select title="Order of the menu on" value={menu} options={MENU_OPTIONS} onValueChange={v => setMenu(v as MenuName)} />
+      </Row>
+      <ol className="m-0 list-none bg-surface p-0" aria-label={`Menu order: ${menuTitle(menu)}`}>
+        {items.map((key, i) => (
+          <li key={key} className="flex items-center justify-between gap-2 py-1 pr-2 pl-4 text-[15px] tracking-[-0.15px]">
+            <span className="min-w-0 flex-1">{menuItemLabel(key)}</span>
+            {([[-1, 'up', '↑'], [1, 'down', '↓']] as const).map(([by, way, arrow]) => (
+              <button key={way} type="button" aria-label={`Move ${menuItemLabel(key)} ${way}`} disabled={!items[i + by]} onClick={() => move(key, by)} className="h-11 w-11 shrink-0 cursor-pointer text-[20px] disabled:opacity-25">{arrow}</button>
+            ))}
+          </li>
+        ))}
+      </ol>
+    </Section>
+  )
+}
+
 /** How the glasses look: how much fits, the clock, and what the thread list shows. */
 export function DisplayTab({ fleet, state }: { fleet: Fleet; state: FleetState }) {
   const s = state.settings
@@ -49,6 +85,7 @@ export function DisplayTab({ fleet, state }: { fleet: Fleet; state: FleetState }
         <ToggleRow label="Show T3 groups" hint="Threads you grouped in T3 share one row on the glasses. Tap it to open the group." checked={s.threadGroups} onChange={threadGroups => void fleet.updateSettings({ threadGroups })} />
         <ToggleRow label="Group by project" hint="A heading for each project." checked={s.groupByProject} onChange={groupByProject => void fleet.updateSettings({ groupByProject })} />
       </Section>
+      <MenuOrderSection fleet={fleet} state={state} />
       <Section label="Usage page" note="Limits for a single model, such as “Weekly · Fable”. Off also leaves them out of the dashboard and warnings.">
         <ToggleRow label="Show per-model limits" checked={s.perModelLimits} onChange={perModelLimits => void fleet.updateSettings({ perModelLimits })} />
       </Section>
