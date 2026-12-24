@@ -282,12 +282,13 @@ describe('the menu remembers the last pick', () => {
     const g = await glasses({ settings: { lastPickFirst: false, menuOrder: { thread: ['pin', 'suggestion', 'quick', 'settle', 'record', 'stop'], list: ['page:usage', 'newPage', 'settle', 'snooze', 'pin', 'page:dashboard', 'page:tasks', 'ownPages'] } } })
     expect(g.menu().slice(0, 2)).toEqual(['Usage', 'New page by voice'])
     await g.open('Fix flaky checkout')
-    const order = ['Unpin thread', 'Continue', 'Ship it', 'Explain briefly', 'Stop and summarize', 'Settle', 'Record hands-free', 'Stop']
+    // Open a thread waiting on you is not in the order saved, so it keeps its place after Stop.
+    const order = ['Unpin thread', 'Continue', 'Ship it', 'Explain briefly', 'Stop and summarize', 'Settle', 'Record hands-free', 'Stop', 'Open: Migrate billing to v2 API']
     expect(g.menu()).toEqual(order)
     await g.pick('Continue')
     await g.wait(5000)
     // The run has ended by now, and Stop with it.
-    expect(g.menu()).toEqual(order.slice(0, -1))
+    expect(g.menu()).toEqual(order.filter(item => item !== 'Stop'))
   })
 
   it('leaves what is urgent on top', async () => {
@@ -326,7 +327,8 @@ describe('the menu remembers the last pick', () => {
   it('keeps the read-aloud items in their place in an order set on the phone', async () => {
     const g = await glasses({ settings: { readAloud: { ...DEFAULT_SETTINGS.readAloud, enabled: true }, menuOrder: { thread: ['record', 'stop', 'readLatest', 'readHere', 'autoRead', 'suggestion', 'quick', 'pin', 'settle'] } } })
     await g.open('Fix flaky checkout')
-    expect(g.menu().slice(0, 5)).toEqual(['Record hands-free', 'Stop', 'Read latest reply', 'Read from here', 'Turn on auto-read'])
+    // A thread waiting on you, new since the order was saved, keeps its place after Stop.
+    expect(g.menu().slice(0, 6)).toEqual(['Record hands-free', 'Stop', 'Open: Migrate billing to v2 API', 'Read latest reply', 'Read from here', 'Turn on auto-read'])
   })
 })
 

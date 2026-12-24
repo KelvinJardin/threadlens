@@ -467,6 +467,7 @@ export class GlassesController {
     }
     if (id >= MENU_QUICK && id < MENU_SUGGEST) return 'quick'
     if (id >= MENU_SUGGEST && id < MENU_SUGGEST + SUGGEST_IDS) return 'suggestion'
+    if (id >= MENU_OPEN_WAITING && id < MENU_OPEN_WAITING + WAITING_IDS) return 'openWaiting'
     return MENU_KEYS[id]
   }
 

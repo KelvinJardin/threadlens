@@ -8,6 +8,7 @@ const LABELS = {
   snooze: 'Snooze until tomorrow',
   pin: 'Pin or unpin thread',
   stop: 'Stop',
+  openWaiting: 'Open a thread waiting on you',
   suggestion: 'Suggested reply',
   quick: 'Quick replies',
   record: 'Record hands-free',
@@ -32,11 +33,11 @@ const pagesBut = (page: MenuKey) => PAGE_KEYS.filter(key => key !== page)
 
 const MENUS = {
   list: { label: 'Thread list', items: ['settle', 'snooze', 'pin', ...pagesBut('page:pinned'), 'newPage'] },
-  thread: { label: 'Open thread', items: ['record', 'stop', 'readLatest', 'readHere', 'autoRead', 'suggestion', 'quick', 'settle', 'pin'] },
+  thread: { label: 'Open thread', items: ['record', 'stop', 'openWaiting', 'readLatest', 'readHere', 'autoRead', 'suggestion', 'quick', 'settle', 'pin'] },
   cards: { label: 'Dashboard', items: [...pagesBut('page:dashboard'), 'refresh'] },
   usage: { label: 'Usage', items: [...pagesBut('page:usage'), 'refresh'] },
   tasks: { label: 'Scheduled tasks', items: ['runTask', 'pauseTask', ...pagesBut('page:tasks'), 'refresh'] },
-  tpage: { label: 'Your pages', items: ['readLatest', 'record', 'updatePage', ...PAGE_KEYS, 'newPage'] },
+  tpage: { label: 'Your pages', items: ['readLatest', 'record', 'openWaiting', 'updatePage', ...PAGE_KEYS, 'newPage'] },
 } satisfies Record<string, { label: string; items: MenuKey[] }>
 export type MenuName = keyof typeof MENUS
 export type MenuOrder = Partial<Record<MenuName, MenuKey[]>>
