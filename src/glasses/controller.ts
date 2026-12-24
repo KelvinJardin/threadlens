@@ -26,7 +26,7 @@ import { projectFromWords } from './voiceIntent'
 import {
   age, alignRight, BAR_W, MARK, plainText, chatBar, chatLines, clock, FULL_W, LIST_ROWS, listLayers,
   listHeader, listStart, levelGlyph, markFor, rowsH, rowY, scrollbar, spinner, TEXT_W, THREAD_BODY_ROWS,
-  buildRows, orderThreads, CLOCK_W, formatClock, listDetail, loadedFor, PAGE_SIZE, TITLE_SIDE_W, titleBadge, SEP_KEY, type ListRow,
+  buildRows, orderThreads, CLOCK_W, formatClock, listDetail, loadedFor, PAGE_SIZE, TITLE_SIDE_W, titleBadge, SEP_KEY, groupKey, type GroupEntry, type ListEntry, type ListRow,
   approvalView, choiceLayers, choiceStart, DONE_KEY, questionView, type AnswerView, AGENT_MARK,
 } from './screens'
 import { finishedThreads, freshWarnings, type FinishedHow, overBudget, snapshotOf, summarize, threadAlerts, type Alert, type SnapMap } from './alerts'
@@ -273,6 +273,8 @@ export class GlassesController {
   private choosing = false
   /** A machine opened from its card: the list shows only its threads. */
   private scope: string | null = null
+  /** The T3 groups opened in the list, by id. */
+  private openGroups = new Set<string>()
   /**
    * The highlighted choice on a page (an account, a task, a thread that needs you). Lists reorder while you
    * look at them or have the menu open, so once drawn it is held by key; moving it lets go of the key.
@@ -411,7 +413,10 @@ export class GlassesController {
   private get pinnedList() { return this.allPinned.filter(this.inScope) }
   private get otherList() { return this.allOthers.filter(this.inScope) }
 
-  private get order() { return orderThreads(this.pinnedList, this.otherList, this.unread, this.fleet.state.settings.groupByProject) }
+  private get order() {
+    const { groupByProject, threadGroups } = this.fleet.state.settings
+    return orderThreads(this.pinnedList, this.otherList, this.unread, { projects: groupByProject, openGroups: threadGroups ? this.openGroups : null })
+  }
   private get threads(): PinnedThread[] { return this.order.threads }
 
   private unread = (thread: PinnedThread) => thread.updatedAt > (this.seen[keyOf(thread)] ?? '')
@@ -568,12 +573,11 @@ export class GlassesController {
   private rows(): ListRow[] {
     const { listFields } = this.fleet.state.settings
     const several = this.fleet.state.machines.length > 1
-    const { threads, headings } = this.order
+    const { entries, headings, projectsFrom } = this.order
     // Under a project's heading, the project beside each title says nothing new.
-    const firstHeading = this.fleet.state.settings.groupByProject ? Math.min(...headings.keys()) : Infinity
-    const headed = new Set(threads.slice(firstHeading))
+    const headed = new Set(entries.slice(projectsFrom))
     const detail = (t: PinnedThread) => listDetail(headed.has(t) ? listFields.filter(f => f !== 'project') : listFields, t, this.machineOf(t)?.glance(t.id), several)
-    return buildRows(threads, this.unread, Date.now(), detail, this.loaded, headings)
+    return buildRows(entries, this.unread, Date.now(), detail, this.loaded, headings)
   }
 
   /** Tells each machine which threads the list is showing, so it can follow what they are doing. */
@@ -591,7 +595,13 @@ export class GlassesController {
 
   private cursor(rows: ListRow[]): number {
     const at = rows.findIndex(r => r.key === this.cursorKey)
-    return at < 0 ? 0 : at
+    if (at >= 0) return at
+    // A thread inside a closed group: its group's row.
+    const group = this.threads.find(t => keyOf(t) === this.cursorKey)?.group
+    if (group) return Math.max(0, rows.findIndex(r => r.key === groupKey(group.id)))
+    // A group that no longer has a row of its own: the thread left from it.
+    const left = this.threads.find(t => t.group && groupKey(t.group.id) === this.cursorKey)
+    return Math.max(0, left ? rows.findIndex(r => r.key === keyOf(left)) : 0)
   }
 
   private renderList() {
@@ -606,8 +616,8 @@ export class GlassesController {
     this.listTop = listStart(rows.length, cursor, this.listTop)
     // Scrolling up to the first thread under a heading brings the heading with it.
     if (this.listTop === cursor && rows[cursor - 1]?.key === SEP_KEY) this.listTop--
-    const { threads, headings } = this.order
-    const bar = scrollbar(threads.length + 1 + headings.size, this.listTop, LIST_ROWS)
+    const { entries, headings } = this.order
+    const bar = scrollbar(entries.length + 1 + headings.size, this.listTop, LIST_ROWS)
     const width = FULL_W - (bar.thumb ? BAR_W + 4 : 0)
     const { dim, bright } = listLayers(rows, cursor, this.listTop, width)
     const machines = this.fleet.state.machines.map(m => ({ label: m.label, connected: m.link === 'live' }))
@@ -616,7 +626,10 @@ export class GlassesController {
     // state borrows the header so it is not lost here.
     const transient = this.recorder.busy || this.sending || this.hold || this.notice ? this.statusRow(false).text : undefined
     const selected = this.threadAt(rows, cursor)
-    const actions = selected && this.machineOf(selected)?.canOperateTasks ? [...listActionItems(), ...this.pinMenu(selected)] : []
+    // A group's row keeps the menu of the threads around it: another menu means redrawing the whole page on
+    // each swipe past the row, which is slow.
+    const near = selected ?? this.groupOnRow(rows[cursor].key)?.threads[0]
+    const actions = near && this.machineOf(near)?.canOperateTasks ? [...listActionItems(), ...this.pinMenu(near)] : []
     const head = this.headerBoxes(left, transient)
     return this.draw(`list:${bar.thumb ? 'bar' : 'nobar'}:${head.key}`, [
       ...head.boxes,
@@ -1140,7 +1153,7 @@ export class GlassesController {
     this.cursorKey = rows[next].key
     // Reached the last loaded thread: load the next page, so there is always more below.
     const headingsAbove = rows.slice(0, next).filter(r => r.key === SEP_KEY).length
-    this.loaded = loadedFor(this.loaded, next - headingsAbove, this.threads.length)
+    this.loaded = loadedFor(this.loaded, next - headingsAbove, this.order.entries.length)
     void this.renderList()
   }
 
@@ -1148,8 +1161,39 @@ export class GlassesController {
     const rows = this.rows()
     const row = rows[this.cursor(rows)]
     if (row.key === 'new') return void this.newThread()
+    const group = this.groupOnRow(row.key)
+    if (group) return this.toggleGroup(group.id)
     const thread = this.threads.find(t => keyOf(t) === row.key)
     if (thread) void this.open(thread)
+  }
+
+  private groupOnRow(key: string) {
+    return this.order.entries.find((e): e is GroupEntry => 'open' in e && groupKey(e.group.id) === key)?.group
+  }
+
+  /** Opens or closes a group's row, which stays highlighted. */
+  private toggleGroup(id: string) {
+    this.cursorKey = groupKey(id)
+    if (!this.openGroups.delete(id)) {
+      this.openGroups.add(id)
+      // Bring its threads into view: near the bottom of the screen they would open out of sight.
+      const { entries } = this.order
+      const at = entries.findIndex(e => 'open' in e && e.group.id === id)
+      const shown = Math.min((entries[at] as GroupEntry).group.threads.length, LIST_ROWS - 1)
+      this.loaded = loadedFor(this.loaded, at + 1 + shown, entries.length)
+      const rows = this.rows()
+      this.listTop = Math.max(this.listTop, this.cursor(rows) + shown + 1 - LIST_ROWS)
+    }
+    void this.renderList()
+  }
+
+  /** The open group the highlight is on or in. */
+  private groupAtCursor(): string | null {
+    if (this.page !== 'pinned' && !this.scope) return null
+    const rows = this.rows()
+    const { key } = rows[this.cursor(rows)]
+    const inside = (e: ListEntry) => 'open' in e && e.open && (groupKey(e.group.id) === key || e.group.threads.some(t => keyOf(t) === key))
+    return (this.order.entries.find(inside) as GroupEntry | undefined)?.group.id ?? null
   }
 
   /** From one machine's list, the thread starts on that machine. */
@@ -2305,6 +2349,8 @@ export class GlassesController {
         if (reply) void this.sendQuick(reply)
       } else if (item >= MENU_SUGGEST && item < MENU_SUGGEST + SUGGEST_IDS) {
         void this.sendSuggestion(item)
+      } else if (this.screen === 'list' && [MENU_SETTLE, MENU_SNOOZE, MENU_PIN].includes(item) && !this.actionThread()) {
+        void this.showNotice('Highlight a thread first.', 3000)
       } else if (item === MENU_SETTLE) {
         const thread = this.actionThread()
         if (thread) void this.settleThread(thread)
@@ -2393,6 +2439,7 @@ export class GlassesController {
       else if (this.screen === 'thread') void this.closeThread()
       else if (this.screen === 'compose') { this.screen = 'list'; void this.renderList() }
       else if (this.armed) { this.armed = null; void this.renderList() }
+      else if (this.groupAtCursor() !== null) this.toggleGroup(this.groupAtCursor()!)
       else if (this.scope) { this.scope = null; this.unwatchAll(); void this.renderList() }
       else if (this.choosing) { this.choosing = false; void this.renderList() }
       else if (this.page === 'usage' && this.usageDriver) { this.usageDriver = null; this.pageCursor = 0; this.pageTop = 0; void this.renderList() }

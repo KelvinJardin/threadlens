@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ListItem } from 'even-toolkit/web/list-item'
 import type { Fleet, FleetState } from '../../fleet'
-import { byProject, isAsking, NO_PROJECT } from '../../t3/pinned'
+import { byGroup, byProject, coordinatorOf, isAsking, NO_PROJECT } from '../../t3/pinned'
 import type { PinnedThread } from '../../t3/types'
 import { Section, ThreadRow, useTick, type Toast } from '../ui'
 
@@ -47,13 +47,21 @@ export function ThreadsTab({ fleet, state, onToast }: { fleet: Fleet; state: Fle
       }
     }
   }
-  const needYou = state.others.filter(isAsking)
+  const { groups, rest } = state.settings.threadGroups ? byGroup(state.others) : { groups: [], rest: state.others }
+  const grouped = [...groups.filter(g => g.threads.some(isAsking)), ...groups.filter(g => !g.threads.some(isAsking))]
+    .map(g => {
+      const lead = coordinatorOf(g.threads, [...state.threads, ...state.others])
+      const team = g.threads.filter(t => t !== lead)
+      return { title: g.name, threads: [...(lead ? [lead] : []), ...team.filter(isAsking), ...team.filter(t => !isAsking(t))] }
+    })
+  const needYou = rest.filter(isAsking)
   const others = state.settings.groupByProject && state.others.length
     ? [
         ...(needYou.length ? [{ title: 'Needs you', threads: needYou }] : []),
-        ...byProject(state.others.filter(t => !isAsking(t))).map(g => ({ title: g.project || NO_PROJECT, threads: g.threads })),
+        ...grouped,
+        ...byProject(rest.filter(t => !isAsking(t))).map(g => ({ title: g.project || NO_PROJECT, threads: g.threads })),
       ]
-    : [{ title: 'Other threads', threads: state.others }]
+    : [...grouped, ...(rest.length || !grouped.length ? [{ title: 'Other threads', threads: rest }] : [])]
   return (
     <>
       <ThreadList title="Pinned" note="Tap a thread to open it on your glasses." empty="Pin a thread below, or in T3, to keep it at the top here and on your glasses." threads={state.threads} multi={multi} pinned onOpen={open} pin={t => pin(t, false)} />
