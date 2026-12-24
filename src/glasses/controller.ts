@@ -130,6 +130,7 @@ const MENU_READ_HERE = 71
 const MENU_STOP_READING = 72
 const MENU_AUTO_READ = 73
 const MENU_HEAR = 74
+const MENU_QUEUE = 8
 /** A double tap this soon after the menu or a notification came or went was meant for that, not for us. */
 const COVERED_MS = 1000
 
@@ -274,6 +275,13 @@ export class GlassesController {
   /** You ended the recording or listened to it, so a double tap discards it. Not one that a notification or a double tap paused. */
   private finished = false
   private coveredAt = 0
+  /**
+   * This review offers to queue, because the agent was working. It stays offered when the agent finishes
+   * meanwhile (T3 then starts the message at once), so a swipe up never turns into a discard under your finger.
+   */
+  private queueOffered = false
+  /** The voice message on its way was queued behind the running turn. */
+  private queueing = false
   private latest: { layout: string; boxes: Box[]; menu?: Array<[number, string]>; images: ImageSlot[] } | null = null
   private cursorKey = 'new'
   /** The top-level page the list screen shows. */
@@ -1337,13 +1345,15 @@ export class GlassesController {
 
   /** The status row: recording beats notices beats live activity beats the scroll hint. */
   private statusRow(busy: boolean): { text: string; brightness: number } {
+    this.offerQueue()
     if (this.recorder.paused && this.canHear) {
       const at = `□ ${clock(this.recorder.elapsedMs)}   `
       if (this.hearNote) return { text: clipWidth(at + this.hearNote, FULL_W), brightness: BRIGHT }
+      if (this.queueOffered) return { text: `${at}tap: send · down: hear · up: queue`, brightness: BRIGHT }
       return { text: `${at}tap: send · swipe: hear · ${this.finished ? '2x: discard' : 'hold: continue'}`, brightness: BRIGHT }
     }
     if (this.recorder.paused) {
-      const how = this.reviews ? 'tap: send · swipe: discard · hold: continue' : 'hold: continue · tap: send · swipe: discard'
+      const how = this.queueOffered ? 'tap: send · down: discard · up: queue' : this.reviews ? 'tap: send · swipe: discard · hold: continue' : 'hold: continue · tap: send · swipe: discard'
       return { text: `□ ${this.reviews ? 'review' : 'paused'} ${clock(this.recorder.elapsedMs)}   ${how}`, brightness: BRIGHT }
     }
     if (this.recorder.recording) {
@@ -1351,11 +1361,11 @@ export class GlassesController {
       return { text: `● REC ${clock(this.recorder.elapsedMs)}   ${this.levels.join('')}   ${next}`, brightness: BRIGHT }
     }
     if (this.recorder.busy) return { text: '● opening mic…', brightness: BRIGHT }
-    if (this.hold?.waiting) return { text: '● waiting · swipe: send · hold: cancel', brightness: BRIGHT }
+    if (this.hold?.waiting) return { text: `● waiting · swipe: ${this.queueing ? 'queue' : 'send'} · hold: cancel`, brightness: BRIGHT }
     if (this.hold && this.awaitingWords) return { text: `${spinner(this.tick)} transcribing… · tap+hold: cancel`, brightness: BRIGHT }
-    if (this.hold && this.heard) return { text: clipWidth(`● ${this.hold.left} · “${this.heard}”`, FULL_W), brightness: BRIGHT }
-    if (this.hold) return { text: `● sending in ${this.hold.left} · swipe: send now · tap+hold: cancel`, brightness: BRIGHT }
-    if (this.sending) return { text: `${spinner(this.tick)} sending ${this.heard ? 'message' : 'voice message'}…`, brightness: BRIGHT }
+    if (this.hold && this.heard) return { text: clipWidth(`● ${this.queueing ? 'queue in ' : ''}${this.hold.left} · “${this.heard}”`, FULL_W), brightness: BRIGHT }
+    if (this.hold) return { text: `● ${this.queueing ? 'queueing' : 'sending'} in ${this.hold.left} · swipe: ${this.queueing ? 'queue' : 'send'} now · tap+hold: cancel`, brightness: BRIGHT }
+    if (this.sending) return { text: `${spinner(this.tick)} ${this.queueing ? 'queueing' : 'sending'} ${this.heard ? 'message' : 'voice message'}…`, brightness: BRIGHT }
     if (this.notice) return { text: this.notice, brightness: BRIGHT }
     if (speaker.busy) return this.readingRow()
     const unseen = !this.scroll.following ? `▼ ${this.scroll.unseen ? `${this.scroll.unseen} new · ` : ''}tap for latest   ` : ''
@@ -2114,8 +2124,9 @@ export class GlassesController {
   /** The glasses menu (tap, then long press) on screens that can record. */
   private voiceMenu(): Array<[number, string]> {
     if (this.hold) return [[MENU_CANCEL_SEND, 'Cancel voice send']]
-    if (this.recorder.paused && this.canHear) return [[MENU_SEND_NOW, 'Send recording'], [MENU_HEAR, 'Hear recording'], [MENU_DISCARD, 'Discard recording']]
-    if (this.latched && this.recorder.busy) return [[MENU_SEND_NOW, 'Send recording'], [MENU_DISCARD, 'Discard recording']]
+    const queue: Array<[number, string]> = this.recorder.paused && this.queueOffered ? [[MENU_QUEUE, 'Queue recording']] : []
+    if (this.recorder.paused && this.canHear) return [[MENU_SEND_NOW, 'Send recording'], ...queue, [MENU_HEAR, 'Hear recording'], [MENU_DISCARD, 'Discard recording']]
+    if ((this.latched && this.recorder.busy) || queue.length) return [[MENU_SEND_NOW, 'Send recording'], ...queue, [MENU_DISCARD, 'Discard recording']]
     return [[MENU_RECORD, 'Record hands-free']]
   }
 
@@ -2133,6 +2144,7 @@ export class GlassesController {
     if ((this.screen !== 'thread' && this.screen !== 'compose' && this.screen !== 'answer' && !onPage) || this.sending) return
     if (this.recorder.busy && !this.recorder.paused) return
     const resuming = this.recorder.paused
+    this.queueOffered = false
     this.stopHearing()
     this.finished = false
     // Open the request socket now so sending on release doesn't wait for a handshake.
@@ -2172,8 +2184,11 @@ export class GlassesController {
     return result !== 'cancelled' && result !== 'expired'
   }
 
-  private async stopAndSend() {
+  /** `queue`: hold the message until the agent's current turn ends, instead of adding it to that turn. */
+  private async stopAndSend(queue = false) {
     this.latched = false
+    this.queueOffered = false
+    this.queueing = queue
     this.stopHearing()
     const { reviewed } = this
     this.reviewed = null
@@ -2244,7 +2259,7 @@ export class GlassesController {
         const voice = text === null ? { wav } : { text }
         if (target.kind === 'new') await this.sendNewThread(target, voice)
         else if (target.kind === 'page') await this.sendToPage(target.page, voice)
-        else await this.sendReply(target, voice, ms)
+        else await this.sendReply(target, voice, ms, queue)
       } catch (error) {
         this.sending = false
         this.heard = null
@@ -2274,7 +2289,7 @@ export class GlassesController {
     return { kind: 'reply', machineId: thread.machineId, thread }
   }
 
-  private async sendReply(target: Extract<VoiceTarget, { kind: 'reply' }>, voice: Voice, ms: number) {
+  private async sendReply(target: Extract<VoiceTarget, { kind: 'reply' }>, voice: Voice, ms: number, queue: boolean) {
     const machine = this.fleet.machine(target.machineId)
     if (!machine) {
       this.sending = false
@@ -2284,15 +2299,17 @@ export class GlassesController {
     // list), so send anyway; if the server has really lost it, it rejects the send and that error shows.
     const thread = machine.thread(target.thread.id) ?? target.thread
     const settings = this.fleet.state.settings
-    if ('text' in voice) await machine.sendText(thread, spokenText(voice.text, settings))
-    else await machine.sendVoice(thread, voice.wav, voiceText(settings))
+    const mode: [queue: true] | [] = queue ? [true] : []
+    if ('text' in voice) await machine.sendText(thread, spokenText(voice.text, settings), ...mode)
+    else await machine.sendVoice(thread, voice.wav, voiceText(settings), ...mode)
     this.sending = false
+    const sent = queue ? 'queued' : 'sent'
     const here = this.screen === 'thread' && this.current !== null && keyOf(this.current) === keyOf(thread)
     if (here) {
       this.scroll = jumpToBottom(this.scroll)
-      await this.showNotice('text' in voice ? clipWidth(`● sent: ${voice.text}`, FULL_W) : `● sent ${(ms / 1000).toFixed(1)}s of audio, waiting for reply`)
+      await this.showNotice('text' in voice ? clipWidth(`● ${sent}: ${voice.text}`, FULL_W) : `● ${sent} ${(ms / 1000).toFixed(1)}s of audio, waiting for reply`)
     } else {
-      await this.showNotice(`● sent to ${thread.title}`, 3000)
+      await this.showNotice(`● ${sent} to ${thread.title}`, 3000)
     }
   }
 
@@ -2381,6 +2398,13 @@ export class GlassesController {
     await this.pauseRecording()
   }
 
+  /** Offers to queue the recording under review while the open thread's agent is working. */
+  private offerQueue() {
+    if (this.queueOffered || !this.recorder.paused || !this.reviews || this.screen !== 'thread' || !this.current) return
+    const thread = this.machineOf(this.current)?.thread(this.current.id) ?? this.current
+    this.queueOffered = isBusy(thread.status)
+  }
+
   /** With reviewing and reading aloud both on, a recording can be heard before it is sent. */
   private get canHear() { return this.reviews && this.readSettings.enabled }
 
@@ -2447,6 +2471,7 @@ export class GlassesController {
 
   private async cancelRecording(reason?: string) {
     this.latched = false
+    this.queueOffered = false
     this.stopHearing()
     this.reviewed = null
     await this.recorder.cancel()
@@ -2544,6 +2569,8 @@ export class GlassesController {
         void this.startHandsFree()
       } else if (item === MENU_SEND_NOW) {
         void this.stopAndSend()
+      } else if (item === MENU_QUEUE) {
+        void this.stopAndSend(true)
       } else if (item === MENU_HEAR) {
         void this.hearRecording()
       } else if (item === MENU_DISCARD) {
@@ -2557,7 +2584,8 @@ export class GlassesController {
     // so the hold (or Cancel in the menu it opens) cannot lose the race to a short countdown. A double tap
     // does nothing, so one meant for a notification cannot cancel the message by accident.
     if (this.hold) {
-      if (text === T.SCROLL_TOP_EVENT || text === T.SCROLL_BOTTOM_EVENT) { if (!this.awaitingWords || this.hold.waiting) holdInput(this.hold, 'swipe') }
+      // A repeat belongs to the swipe that queued the message, and must not skip its countdown.
+      if (way) { if (!repeat && (!this.awaitingWords || this.hold.waiting)) holdInput(this.hold, 'swipe') }
       else if (sys === T.LONG_PRESS_EVENT) holdInput(this.hold, 'longPress')
       else if (any(T.FOREGROUND_EXIT_EVENT)) holdInput(this.hold, 'foregroundExit') // a notification or the Even menu is up
       else if (any(T.FOREGROUND_ENTER_EVENT)) holdInput(this.hold, 'foregroundEnter')
@@ -2622,8 +2650,9 @@ export class GlassesController {
 
     if (this.recorder.paused) {
       if (any(T.CLICK_EVENT)) void this.stopAndSend()
+      else if (way === 'up' && this.queueOffered) { if (!repeat) void this.stopAndSend(true) }
       else if (way && this.canHear) { if (!repeat) void this.hearRecording() }
-      else if (text === T.SCROLL_TOP_EVENT || text === T.SCROLL_BOTTOM_EVENT) void this.cancelRecording('Recording discarded.')
+      else if (way) void this.cancelRecording('Recording discarded.')
       return
     }
 
