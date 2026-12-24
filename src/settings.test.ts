@@ -134,6 +134,11 @@ describe('settings', () => {
     expect(normalizeSettings({ scrollBy: 'page' }).scrollBy).toBe('page')
     expect(normalizeSettings({ scrollBy: 'huge' }).scrollBy).toBe('line')
   })
+  it('moves one thread a swipe unless two or three are chosen', () => {
+    expect(normalizeSettings({}).listStep).toBe(1)
+    expect(normalizeSettings({ listStep: 3 }).listStep).toBe(3)
+    for (const listStep of [0, 9, '2', 1.5]) expect(normalizeSettings({ listStep }).listStep).toBe(1)
+  })
   it('upgrades a saved copy of an old default prompt, but keeps custom prompts', () => {
     expect(normalizeSettings({ voicePrompt: OLD_VOICE_PROMPTS[0] }).voicePrompt).toBe(DEFAULT_SETTINGS.voicePrompt)
     expect(normalizeSettings({ voicePrompt: 'mine' }).voicePrompt).toBe('mine')

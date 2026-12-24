@@ -2623,7 +2623,7 @@ export class GlassesController {
       } else if (this.screen === 'list' && this.page && isThreadPage(this.page)) {
         this.pageTop = Math.max(0, this.pageTop + (by === 'page' ? pageStep : up ? -1 : 1))
         void this.renderList()
-      } else if (this.screen === 'list') this.moveCursor(up ? -1 : 1)
+      } else if (this.screen === 'list') this.moveCursor((up ? -1 : 1) * this.fleet.state.settings.listStep)
       else if (this.screen === 'answer' && this.answer) { this.answer.cursor += up ? -1 : 1; void this.renderAnswer() }
       else if (this.screen === 'compose' && !this.recorder.busy && !this.sending) {
         void (this.composeField === 'machine' && this.fleet.state.machines.length > 1 ? this.cycleComposeMachine(up ? -1 : 1) : this.cycleComposeProject(up ? -1 : 1))
