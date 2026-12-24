@@ -11,6 +11,11 @@ import { isBusy, isGlassesThread, isOtherThread, toPinned } from './pinned'
 import { closeRpc, rpc, warmRpc } from './rpc'
 import { parseServerConfig, type ServerConfig } from './serverConfig'
 import { setThreadPinned, respondToRequest, sendTextMessage, sendVoiceMessage, type RequestResponse } from './send'
+import { oneDownload, type OneDownload } from '../audio/oneDownload'
+import { speechCache, speechKey, type SpeechCache } from '../audio/speechCache'
+import { allTimings, chooseSpeech, readCatalog, readTimings, startSpeech, type SpeechCatalog, type SpeechChoice, type SpokenWord, type SynthesisProvider } from './readAloud'
+import type { SpeechAudio } from '../audio/speaker'
+import type { ReadAloudSettings } from '../settings'
 import { reachable, routeName, type Routes } from './routes'
 import { sessionExpired, type Session } from './session'
 import { applyShellItem, emptyShell, type ShellItem, type ShellState } from './shellStore'
@@ -22,7 +27,7 @@ import {
   settleThread as settleThreadCommand, snoozeThread as snoozeThreadCommand, stopThread as stopThreadCommand,
   unsettleThread as unsettleThreadCommand,
 } from './threadActions'
-import type { PinnedThread, ThreadStatus } from './types'
+import type { PinnedThread, ThreadMessage, ThreadStatus } from './types'
 import { fetchShell } from './http'
 import { fromSnapshot as shellFromSnapshot } from './shellStore'
 
@@ -64,6 +69,19 @@ const THREAD_FALLBACK_POLL_MS = 4_000
 const STREAM_GRACE_MS = 8_000
 /** How long each part of the dashboard and usage data stays fresh. */
 const INSIGHT_TTL: Record<keyof Insights, number> = { host: 15_000, limits: 60_000, scheduled: 60_000, usage: 120_000 }
+
+/** How long a kept reply waits to hear whether its voice is still the one in use, before it plays anyway. */
+const VOICE_CHECK_MS = 2000
+/** A speech being made: `play` gives it to a player, from the start, as often as asked. */
+interface Speaking {
+  key: string
+  cache: SpeechCache
+  play: Promise<() => SpeechAudio>
+  stop: () => void
+}
+
+/** How long T3 gets to answer before reading aloud says it cannot be reached. */
+const ANSWER_MS = 10_000
 
 /** One paired T3 server: its live thread feed, plus everything we ask of it. */
 export class Machine {
@@ -458,6 +476,116 @@ export class Machine {
     return this.guard(() => launchThread(this.net, this.session, { ...input, config }))
   }
 
+  private catalogs = new Map<SynthesisProvider, { at: number; catalog: Promise<SpeechCatalog> }>()
+
+  /** The provider's models and voices, kept for a minute (a model download changes it). */
+  speechCatalog(provider: SynthesisProvider, fresh = false): Promise<SpeechCatalog> {
+    const cached = this.catalogs.get(provider)
+    if (cached && !fresh && Date.now() - cached.at < 60_000) return cached.catalog
+    const catalog = this.guard(() => readCatalog(this.net, this.session, provider))
+    catalog.catch(() => this.catalogs.delete(provider))
+    this.catalogs.set(provider, { at: Date.now(), catalog })
+    return catalog
+  }
+
+  /** Starts reading `text` aloud on this machine; returns the audio stream's URL and its playback rate. */
+  async speech(text: string, settings: ReadAloudSettings): Promise<SpeechAudio> {
+    if (!settings.enabled) throw new Error('Read aloud is off. Turn it on in the phone app.')
+    const provider = settings.provider
+    const cache = speechCache()
+    const { model, voice, speed } = settings
+    const key = speechKey({ origin: this.session.origin, provider, model, voice, speed, text })
+    const kept = await cache.lookup(key, () => this.voiceNow(settings))
+    if (kept) return kept
+    // Asked anew each time: without a connection a request can wait for ever, so this one says if there is one.
+    const choice = chooseSpeech(await this.answered(this.speechCatalog(provider, true)), settings)
+    // The same words again while they are still coming: play what there is, rather than have them made twice.
+    if (this.speaking?.key !== key || this.speaking.cache !== cache) {
+      // T3 makes one voice at a time, so an earlier one still being made would hold this one up.
+      this.speaking?.stop()
+      this.speaking = this.startSpeaking(key, text, provider, choice, cache)
+    }
+    return (await this.speaking.play)()
+  }
+
+  /** The speech being made or still coming in. */
+  private speaking: Speaking | null = null
+
+  /** Has T3 make a speech, and keeps it in `cache` once it has all come. */
+  private startSpeaking(key: string, text: string, provider: SynthesisProvider, choice: SpeechChoice, cache: SpeechCache): Speaking {
+    const { rate } = choice
+    const made = { model: choice.model, voice: choice.voice, rate }
+    let stopped = false
+    let download: OneDownload | null = null
+    const forget = () => { if (this.speaking === speaking) this.speaking = null }
+    const start = async () => {
+      const { url, token } = await this.guard(() => startSpeech(this.net, this.session, provider, text, choice))
+      const timings = (after: number) => readTimings(this.net, this.session, token, after)
+      const coming = download = stopped ? null : oneDownload(url)
+      if (!coming) {
+        forget()
+        // This phone only plays the URL itself, so a copy to keep is read again after it has played.
+        const onEnded = (words: SpokenWord[], duration?: number) => {
+          void cache.save(key, async () => { const audio = await this.fetchAudio(url); return audio && { audio, words, duration } }, made)
+        }
+        return () => ({ url, rate, timings, onEnded })
+      }
+      // Kept once it has all come, also when the reading was stopped before that. First without the word
+      // timings: those are another request, which may not be answered any more.
+      void cache.save(key, async () => { const audio = await coming.whole; return audio && { audio, words: [] } }, made).then(forget)
+      void cache.save(key, async () => {
+        const audio = await coming.whole
+        if (!audio) return null
+        const timed = await allTimings(timings)
+        return timed.words.length ? { audio, ...timed } : null
+      }, made)
+      return () => ({ ...coming.play(), rate, timings })
+    }
+    const play = start()
+    const speaking: Speaking = { key, cache, play, stop: () => { stopped = true; download?.abort() } }
+    play.catch(forget)
+    return speaking
+  }
+
+  /** `request`, or an error when T3 does not answer it in time. */
+  private answered<T>(request: Promise<T>): Promise<T> {
+    let timer: ReturnType<typeof setTimeout>
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Cannot reach T3, and this is not kept on the phone.')), ANSWER_MS)
+    })
+    return Promise.race([request, late]).finally(() => clearTimeout(timer))
+  }
+
+  /** The model and voice the server would use now; null when it does not say so soon, such as offline. */
+  private voiceNow(settings: ReadAloudSettings): Promise<SpeechChoice | null> {
+    const asked = this.speechCatalog(settings.provider, true).then(catalog => chooseSpeech(catalog, settings)).catch(() => null)
+    return Promise.race([asked, new Promise<null>(resolve => setTimeout(() => resolve(null), VOICE_CHECK_MS))])
+  }
+
+  /** A finished speech's MP3, read again from its URL; null when the server no longer has it. */
+  private fetchAudio(url: string): Promise<Blob | null> {
+    // XMLHttpRequest, not net.fetch: inside the Even app fetch is a native bridge that may not carry
+    // binary bodies. The audio URL needs no headers and the server allows any origin.
+    return new Promise(resolve => {
+      const xhr = new XMLHttpRequest()
+      xhr.open('GET', url)
+      xhr.responseType = 'blob'
+      xhr.timeout = 60_000
+      xhr.onload = () => {
+        const blob = xhr.status === 200 ? (xhr.response as Blob | null) : null
+        resolve(blob && blob.size ? new Blob([blob], { type: 'audio/mpeg' }) : null)
+      }
+      xhr.onerror = xhr.ontimeout = () => resolve(null)
+      xhr.send()
+    })
+  }
+
+  /** The newest reply in a thread, read fresh from the server; none if you have written since. */
+  async latestReply(threadId: string): Promise<ThreadMessage | undefined> {
+    const snapshot = await this.guard(() => fetchThread(this.net, this.session, threadId))
+    return newestReply(snapshot.projection.messages)
+  }
+
   private async guard<T>(run: () => Promise<T>): Promise<T> {
     const session = this.session
     try {
@@ -467,6 +595,12 @@ export class Machine {
       throw error
     }
   }
+}
+
+/** The last reply, unless a message of yours came after it (then there is nothing new to read). */
+export function newestReply(messages: readonly ThreadMessage[]): ThreadMessage | undefined {
+  const last = messages.findLast(m => (m.role === 'user' || m.role === 'assistant') && m.text.trim())
+  return last?.role === 'assistant' ? last : undefined
 }
 
 function pinOrder(a: { id: string; pinOrderKey?: string | null; createdAt: string }, b: typeof a): number {

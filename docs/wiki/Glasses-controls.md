@@ -31,6 +31,16 @@ On the phone, turn on **Display → Group by project**. Threads that need you co
 
 In T3, turn on **Settings → Labs → Suggest next prompt**, then reopen Thread Lens. When a thread finishes, the suggestion shows at the bottom. Tap, then hold, and choose **Send: …**.
 
+## Listen to replies
+
+1. In T3, open **Settings → Voice** and download a voice, or add a cloud provider's key. This needs T3 server 0.1.15 or later.
+2. On the phone, turn on **Voice → Read replies aloud** and tap **Test the voice**.
+3. In a thread, tap, then hold, and choose **Read latest reply**.
+
+Tap to pause or resume. On the thread list, or when a question or approval is waiting, a tap still opens it. Double tap to stop; the next double tap goes back. Leaving the thread also stops it. **Turn on auto-read** in the same menu reads each new reply when its thread finishes.
+
+The phone plays sound only after a touch on its screen. Each time the app starts, tap **Turn on sound** at the top of the phone page.
+
 ## Read tables
 
 Each row becomes a short, labelled line.

@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { FakeAudio } from '../../test/fakeAudio'
 import { t3Server } from '../../test/t3Server'
+import { speaker } from '../audio/speaker'
+import { speechCache } from '../audio/speechCache'
 import { Fleet } from '../fleet'
 import type { Net } from '../net'
 import { DEFAULT_SETTINGS } from '../settings'
@@ -81,6 +84,90 @@ describe('Voice', () => {
     await choose('Project', 'storefront')
     await choose('Model', 'Demo model · Demo')
     await saved(() => expect(fleet.state.settings).toMatchObject({ projectId: 'web', instanceId: 'demo', model: 'demo-model' }))
+  })
+})
+
+describe('Read aloud', () => {
+  const model = (id: string, name: string, voices: string[]) => ({ id, name, voices })
+  const catalog = { defaultModel: 'small', apiKeyProvider: null, speedAppliedByProvider: true, models: [model('small', 'Small', ['amy', 'ben']), model('big', 'Big', ['cat', 'dan'])] }
+  beforeEach(() => { vi.stubGlobal('Audio', FakeAudio) })
+  afterEach(() => { speaker.stop() })
+
+  /** The Voice tab with a machine that can speak, and reading aloud turned on. */
+  async function turnedOn() {
+    await openTab('Voice')
+    const machine = fleet.machine('demo')!
+    vi.spyOn(machine, 'speechCatalog').mockResolvedValue(catalog)
+    const said = vi.spyOn(machine, 'speech').mockResolvedValue({ url: 'http://t3/speech.mp3', rate: 1 })
+    fireEvent.click(screen.getByRole('switch', { name: 'Read replies aloud' }))
+    await screen.findByText('Test the voice')
+    return said
+  }
+
+  it('shows only its switch until it is turned on', async () => {
+    await openTab('Voice')
+    expect(screen.queryByText('Voice from')).toBeNull()
+    expect(screen.queryByText('Turn on sound')).toBeNull()
+  })
+
+  it('saves the voice, speed and when to read', async () => {
+    await turnedOn()
+    await screen.findByText('Voice model')
+    await choose('Voice model', 'Big')
+    await saved(() => expect(fleet.state.settings.readAloud).toMatchObject({ enabled: true, model: 'big', voice: '' }))
+    await choose('Voice', 'dan')
+    await choose('Speed', '1.5×')
+    fireEvent.click(screen.getByRole('switch', { name: 'Skip code' }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Auto-read new replies' }))
+    await screen.findByText('Auto-read from')
+    await choose('Auto-read from', /pinned/i)
+    await saved(() => expect(fleet.state.settings.readAloud).toMatchObject({ voice: 'dan', speed: 1.5, skipCode: false, autoRead: true, autoReadScope: 'pinned' }))
+    await choose('Voice from', 'ElevenLabs')
+    await saved(() => expect(fleet.state.settings.readAloud).toMatchObject({ provider: 'elevenlabs', model: '', voice: '' }))
+  })
+
+  it('tests the voice, with pause and stop at the top of the page', async () => {
+    const said = await turnedOn()
+    await screen.findByText('Voice model')
+    fireEvent.click(screen.getByText('Test the voice'))
+    await screen.findByText('Reading aloud')
+    expect(said).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByRole('button', { name: 'Pause reading' }))
+    await screen.findByText('Paused')
+    fireEvent.click(screen.getByRole('button', { name: 'Resume reading' }))
+    await screen.findByText('Reading aloud')
+    fireEvent.click(screen.getByRole('button', { name: 'Stop reading' }))
+    await screen.findByText('Test the voice')
+    expect(speaker.busy).toBe(false)
+  })
+
+  it('turned off while reading: the voice stops and the kept audio is removed', async () => {
+    await turnedOn()
+    await screen.findByText('Voice model')
+    const clear = vi.spyOn(speechCache(), 'clear')
+    fireEvent.click(screen.getByText('Test the voice'))
+    await screen.findByText('Reading aloud')
+    fireEvent.click(screen.getByRole('switch', { name: 'Read replies aloud' }))
+    expect(speaker.busy).toBe(false)
+    expect(speaker.lastEnd).toBe('stopped')
+    expect(clear).toHaveBeenCalledOnce()
+    await saved(() => expect(fleet.state.settings.readAloud.enabled).toBe(false))
+  })
+
+  it('says what is missing on the T3 machine', async () => {
+    await openTab('Voice')
+    fireEvent.click(screen.getByRole('switch', { name: 'Read replies aloud' }))
+    await screen.findByText('Reading aloud needs a paired T3 server.')
+    expect(screen.getByText('Test the voice').closest('button')!.disabled).toBe(true)
+  })
+
+  it('asks for the tap that lets the phone play sound', async () => {
+    vi.spyOn(speaker, 'ready', 'get').mockReturnValue(false)
+    await turnedOn()
+    const unlock = vi.spyOn(speaker, 'unlock')
+    fireEvent.click(await screen.findByText('Turn on sound'))
+    expect(unlock).toHaveBeenCalledOnce()
+    vi.restoreAllMocks()
   })
 })
 
