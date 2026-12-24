@@ -19,7 +19,7 @@ export interface NewThreadSettings {
   transcribeOnServer: boolean
   /** Seconds to wait before a voice message goes out, during which it can be cancelled. 0 sends at once. */
   sendDelay: number
-  /** The longest voice message, in seconds; at this length it sends on its own. */
+  /** The longest voice message, in seconds; at this length it sends on its own, or stops for review. */
   maxRecordSeconds: number
   /** Releasing (or, hands-free, a tap) stops the recording and waits for a tap to send. */
   reviewBeforeSend: boolean

@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FakeAudio } from '../../test/fakeAudio'
 import { speech } from '../../test/t3Server'
 import { speaker } from '../audio/speaker'
-import { MAX_RECORD_MS } from '../config'
 import { Fleet } from '../fleet'
 import type { Net } from '../net'
 import { DEFAULT_SETTINGS, type NewThreadSettings, type ReadAloudSettings } from '../settings'
@@ -734,7 +733,7 @@ describe('review before sending', () => {
     const { g, sent } = await reviewing()
     await g.pick('Record hands-free')
     await g.speak()
-    await g.wait(MAX_RECORD_MS)
+    await g.wait(g.fleet.state.settings.maxRecordSeconds * 1000)
     expect(g.text('status')).toMatch(/review.*tap: send/)
     expect(sent).not.toHaveBeenCalled()
     await g.tap()
