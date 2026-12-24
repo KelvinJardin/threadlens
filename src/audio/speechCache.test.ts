@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { KEEP_MS, MAX_BYTES, MAX_ENTRIES, MemoryStore, SpeechCache, speechKey } from './speechCache'
 
 const words = [{ start: 0, end: 5, startSeconds: 0, endSeconds: 0.4 }, { start: 6, end: 11, startSeconds: 0.5, endSeconds: 0.9 }]
-const none = { rate: 1, words: [] }
+const made = { model: 'm', voice: 'v', rate: 1 }
+const none = { ...made, words: [] }
 const mp3 = async () => new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/mpeg' })
 const key = (text: string, speed = 1) => speechKey({ origin: 'https://t3', provider: 'local', model: 'm', voice: 'v', speed, text })
 
@@ -16,7 +17,7 @@ describe('SpeechCache', () => {
     let now = 1000
     const cache = new SpeechCache(new MemoryStore(), () => now)
     expect(await cache.lookup(key('hello world'))).toBeNull()
-    expect(await cache.save(key('hello world'), mp3, { rate: 1.25, words, duration: 0.9 })).toBe(true)
+    expect(await cache.save(key('hello world'), mp3, { ...made, rate: 1.25, words, duration: 0.9 })).toBe(true)
     now += 60_000
     const kept = await cache.lookup(key('hello world'))
     expect(kept?.url).toBe('blob:kept')
@@ -28,6 +29,18 @@ describe('SpeechCache', () => {
     const cache = new SpeechCache(new MemoryStore())
     await cache.save(key('hi'), mp3, none)
     expect(await cache.lookup(key('hi', 1.5))).toBeNull()
+  })
+
+  it('a copy made with another model, voice or rate than now is removed', async () => {
+    const store = new MemoryStore()
+    const cache = new SpeechCache(store)
+    for (const change of [{ model: 'other' }, { voice: 'other' }, { rate: 2 }]) {
+      await cache.save(key('hi'), mp3, none)
+      expect(await cache.lookup(key('hi'), async () => made)).not.toBeNull()
+      expect(await cache.lookup(key('hi'), async () => null)).not.toBeNull()
+      expect(await cache.lookup(key('hi'), async () => ({ ...made, ...change }))).toBeNull()
+      expect(await store.all()).toEqual([])
+    }
   })
 
   it('removes audio over an hour old', async () => {
