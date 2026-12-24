@@ -196,7 +196,7 @@ export function VoiceTab({ fleet, state }: { fleet: Fleet; state: FleetState }) 
             onValueChange={v => void fleet.updateSettings({ sendDelay: Number(v) })}
           />
         </Row>
-        <Row label="Longest message" hint="A recording stops and sends at this length. Long messages take longer to transcribe.">
+        <Row label="Longest message" hint={`A recording ${s.reviewBeforeSend ? 'stops for review' : 'stops and sends'} at this length. Long messages take longer to transcribe.`}>
           <Select title="Longest message"
             value={String(s.maxRecordSeconds)}
             options={RECORD_LIMITS.map(v => ({ value: String(v), label: v < 120 ? `${v} seconds` : `${v / 60} minutes` }))}

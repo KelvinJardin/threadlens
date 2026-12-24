@@ -951,7 +951,7 @@ describe('review before sending', () => {
     const { g, sent } = await reviewing()
     await g.pick('Record hands-free')
     await g.speak()
-    await g.wait(DEFAULT_SETTINGS.maxRecordSeconds * 1000)
+    await g.wait(g.fleet.state.settings.maxRecordSeconds * 1000)
     expect(g.text('status')).toMatch(/review.*tap: send/)
     expect(sent).not.toHaveBeenCalled()
     await g.tap()
