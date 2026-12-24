@@ -519,7 +519,10 @@ export class GlassesController {
     if (at >= 0) return at
     // A thread inside a closed group: its group's row.
     const group = this.threads.find(t => keyOf(t) === this.cursorKey)?.group
-    return Math.max(0, group ? rows.findIndex(r => r.key === groupKey(group.id)) : 0)
+    if (group) return Math.max(0, rows.findIndex(r => r.key === groupKey(group.id)))
+    // A group that no longer has a row of its own: the thread left from it.
+    const left = this.threads.find(t => t.group && groupKey(t.group.id) === this.cursorKey)
+    return Math.max(0, left ? rows.findIndex(r => r.key === keyOf(left)) : 0)
   }
 
   private renderList() {

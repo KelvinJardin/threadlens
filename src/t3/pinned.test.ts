@@ -30,6 +30,16 @@ describe('pinnedThreads', () => {
     const [one] = pinnedThreads(snap([t('a', { pendingRuntimeRequest: { kind: 'approval' } })]))
     expect(one).toMatchObject({ project: 'App', needsInput: true })
   })
+  it('ignores malformed group shapes', () => {
+    const out = pinnedThreads(snap([
+      t('bad-str', { group: 'g1' as never }),
+      t('bad-obj', { group: { id: 'g1' } as never }),
+      t('good', { group: { id: 'g1', name: 'Alpha' } }),
+    ]))
+    expect(out.find(x => x.id === 'bad-str')?.group).toBeUndefined()
+    expect(out.find(x => x.id === 'bad-obj')?.group).toBeUndefined()
+    expect(out.find(x => x.id === 'good')?.group).toEqual({ id: 'g1', name: 'Alpha' })
+  })
 })
 
 describe('effective status', () => {

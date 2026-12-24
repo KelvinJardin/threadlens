@@ -376,14 +376,23 @@ describe('ordering and the other-chats section', () => {
   it('puts the thread that runs a group first in it, before the ones that need you', () => {
     const group = { id: 'g', name: 'Faster builds' }
     const at = (hour: number) => ({ group, createdAt: `2026-12-22T0${hour}:00:00Z` })
-    const others = [named('w1', { ...at(3), byAgent: true }), named('w2', { ...at(4), byAgent: true, needsInput: true }), named('added later', at(5)), named('lead', at(1))]
-    const titles = (list: PinnedThread[]) => {
-      const rows = buildRows(orderThreads([], list, () => false, { projects: false, openGroups: new Set(['g']) }).entries, () => false, NOW)
-      return rows.slice(2).map(r => [r.title, r.detail])
+    const others = [
+      named('w1', { ...at(3), createdBy: 'agent' }),
+      named('w2', { ...at(4), createdBy: 'agent', needsInput: true }),
+      named('sys', { ...at(0), createdBy: 'system' }),
+      named('added later', { ...at(5), createdBy: 'user' }),
+      named('lead', { ...at(1), createdBy: 'user' }),
+    ]
+    const titles = (list: PinnedThread[], pinned: PinnedThread[] = []) => {
+      const rows = buildRows(orderThreads(pinned, list, () => false, { projects: false, openGroups: new Set(['g']) }).entries, () => false, NOW)
+      return rows.slice(2 + pinned.length).map(r => [r.title, r.detail])
     }
-    expect(titles(others)).toEqual([['lead', 'coordinator'], ['w2', ''], ['w1', ''], ['added later', '']])
+    expect(titles(others)).toEqual([['lead', 'coordinator'], ['w2', ''], ['w1', ''], ['sys', ''], ['added later', '']])
     // Nothing tells which one runs a group of only your own threads.
-    expect(titles(others.map(t => ({ ...t, byAgent: false }))).map(([title]) => title)).toEqual(['w2', 'w1', 'added later', 'lead'])
+    expect(titles(others.map(t => ({ ...t, createdBy: 'user' }))).map(([title]) => title)).toEqual(['w2', 'w1', 'sys', 'added later', 'lead'])
+    // If the coordinator is pinned, a second user thread does not inherit the label.
+    const [lead] = others.filter(t => t.id === 'lead')
+    expect(titles(others.filter(t => t !== lead), [lead])).toEqual([['w2', ''], ['w1', ''], ['sys', ''], ['added later', '']])
   })
   it('keeps pinned threads out of their group, so they stay on top', () => {
     const group = { id: 'g', name: 'Faster builds' }

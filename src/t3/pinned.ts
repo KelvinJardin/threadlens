@@ -59,8 +59,8 @@ export function toPinned(t: ThreadShell, projects: Map<string, string>, machine:
       needsInput: t.pendingRuntimeRequest !== null,
       updatedAt: t.updatedAt,
       runStartedAt: isBusy(effectiveStatus(t)) ? t.activityRunStartedAt ?? null : null,
-      ...(t.createdBy === 'agent' ? { byAgent: true } : {}),
-      ...(t.group ? { group: { id: t.group.id, name: t.group.name }, createdAt: t.createdAt } : {}),
+      ...(t.createdBy ? { createdBy: t.createdBy } : {}),
+      ...(typeof t.group?.id === 'string' && typeof t.group.name === 'string' ? { group: { id: t.group.id, name: t.group.name }, createdAt: t.createdAt } : {}),
   }
 }
 
@@ -86,9 +86,12 @@ export interface GroupOfThreads { id: string; name: string; threads: PinnedThrea
  * The thread that runs a group: the first one you started yourself, when agents started others in it. T3
  * does not mark it, so a group with only your own threads, or only agents' threads, has none.
  */
-export function coordinatorOf(threads: PinnedThread[]): PinnedThread | undefined {
-  if (!threads.some(t => t.byAgent)) return undefined
-  return threads.filter(t => !t.byAgent).sort((a, b) => Date.parse(a.createdAt ?? '') - Date.parse(b.createdAt ?? ''))[0]
+export function coordinatorOf(threads: PinnedThread[], all: PinnedThread[] = threads): PinnedThread | undefined {
+  const id = threads[0]?.group?.id
+  const scope = id ? all.filter(t => t.group?.id === id) : all
+  if (!scope.some(t => t.createdBy === 'agent')) return undefined
+  const lead = scope.filter(t => t.createdBy === 'user').sort((a, b) => Date.parse(a.createdAt ?? '') - Date.parse(b.createdAt ?? ''))[0]
+  return lead && threads.includes(lead) ? lead : undefined
 }
 
 /**

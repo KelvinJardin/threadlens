@@ -158,7 +158,7 @@ export function orderThreads(pinned: PinnedThread[], others: PinnedThread[], unr
   const add = (list: Unit[]) => {
     for (const u of list) {
       if (!('threads' in u)) { order.threads.push(u); order.entries.push(u); continue }
-      const lead = coordinatorOf(u.threads)
+      const lead = coordinatorOf(u.threads, [...pinned, ...others])
       const members = [...(lead ? [lead] : []), ...attentionFirst(u.threads.filter(t => t !== lead), unread)]
       const open = openGroups!.has(u.id)
       order.threads.push(...members)
