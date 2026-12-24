@@ -1,5 +1,6 @@
 import { DEFAULT_SEND_DELAY, normalizeSendDelay } from './audio/hold'
 import { DEFAULT_RECORD_LIMIT, DEFAULT_VOICE_PROMPT, OLD_VOICE_PROMPTS, RECORD_LIMITS } from './config'
+import { normalizeMenuOrder, type MenuOrder } from './glasses/menuOrder'
 import type { Store } from './t3/session'
 
 export type RuntimeMode = 'approval-required' | 'auto-accept-edits' | 'auto' | 'full-access'
@@ -43,6 +44,10 @@ export interface NewThreadSettings {
   dashboardActions: boolean
   /** Show limits that belong to one model (like "Weekly · Fable") on the Usage page, dashboard and in warnings. */
   perModelLimits: boolean
+  /** The order of the glasses' menus, for the ones you changed. */
+  menuOrder: MenuOrder
+  /** The menu item picked last comes first the next time. */
+  lastPickFirst: boolean
 }
 
 /** Short alerts across the glasses header. Each is optional. */
@@ -218,6 +223,8 @@ export const DEFAULT_SETTINGS: NewThreadSettings = {
   quickReplies: DEFAULT_QUICK_REPLIES,
   dashboardActions: true,
   perModelLimits: true,
+  menuOrder: {},
+  lastPickFirst: true,
 }
 
 const KEY = 't3g2.settings'
@@ -250,6 +257,8 @@ export function normalizeSettings(raw: unknown): NewThreadSettings {
     quickReplies: normalizeQuickReplies(o.quickReplies),
     dashboardActions: typeof o.dashboardActions === 'boolean' ? o.dashboardActions : true,
     perModelLimits: typeof o.perModelLimits === 'boolean' ? o.perModelLimits : true,
+    menuOrder: normalizeMenuOrder(o.menuOrder),
+    lastPickFirst: typeof o.lastPickFirst === 'boolean' ? o.lastPickFirst : true,
   }
 }
 

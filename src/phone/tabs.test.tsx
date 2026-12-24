@@ -258,3 +258,18 @@ describe('Machines', () => {
     expect(fleet.state.notice).toContain('t3 auth session')
   })
 })
+
+describe('Glasses menu', () => {
+  it('moves an item in the chosen menu, and restores the default', async () => {
+    await openTab('Display')
+    fireEvent.click(screen.getByRole('switch', { name: 'Last pick first' }))
+    await saved(() => expect(fleet.state.settings.lastPickFirst).toBe(false))
+    await choose('Order of the menu on', 'Thread list')
+    expect(screen.getByLabelText<HTMLButtonElement>('Move Settle up').disabled).toBe(true)
+    fireEvent.click(screen.getByLabelText('Move Snooze until tomorrow up'))
+    await saved(() => expect(fleet.state.settings.menuOrder.list?.slice(0, 2)).toEqual(['snooze', 'settle']))
+    await saved(() => expect(within(screen.getByLabelText('Menu order: Thread list')).getAllByRole('listitem')[0].textContent).toContain('Snooze'))
+    fireEvent.click(screen.getByText('Reset to default'))
+    await saved(() => expect(fleet.state.settings.menuOrder).toEqual({}))
+  })
+})

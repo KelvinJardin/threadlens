@@ -36,6 +36,11 @@ export function listMenu(alert: MenuItem[], undo: MenuItem[], actions: MenuItem[
   return [...alert, ...undo, ...actions, ...pages, ...tail].slice(0, MENU_LIMIT)
 }
 
+/** The menu in the order set on the phone. `rank` is an item's place in it, lowest first; equal ones stay as they were. */
+export function sortMenu(menu: MenuItem[], rank: (id: number) => number): MenuItem[] {
+  return [...menu].sort(([a], [b]) => rank(a) - rank(b))
+}
+
 /**
  * The menu with the item picked last time at the top, where the glasses open it: they cannot be told to
  * start on another item. Items in `urgent` stay above it. An item is the same one only with the same

@@ -208,6 +208,25 @@ describe('the menu remembers the last pick', () => {
     expect(g.menu()[0]).toBe('Continue')
   })
 
+  it('or keeps the order set on the phone, if that is off', async () => {
+    const g = await glasses({ settings: { lastPickFirst: false, menuOrder: { thread: ['pin', 'suggestion', 'quick', 'settle', 'record', 'stop'], list: ['page:usage', 'newPage', 'settle', 'snooze', 'pin', 'page:dashboard', 'page:tasks', 'ownPages'] } } })
+    expect(g.menu().slice(0, 2)).toEqual(['Usage', 'New page by voice'])
+    await g.open('Fix flaky checkout')
+    const order = ['Unpin thread', 'Continue', 'Ship it', 'Explain briefly', 'Stop and summarize', 'Settle', 'Record hands-free', 'Stop']
+    expect(g.menu()).toEqual(order)
+    await g.pick('Continue')
+    await g.wait(5000)
+    // The run has ended by now, and Stop with it.
+    expect(g.menu()).toEqual(order.slice(0, -1))
+  })
+
+  it('leaves what is urgent on top', async () => {
+    const g = await glasses({ settings: { menuOrder: { list: ['newPage', 'page:usage', 'settle', 'snooze', 'pin', 'page:dashboard', 'page:tasks', 'ownPages'] } } })
+    await g.choose('Release notes')
+    await g.pick('Settle')
+    expect(g.menu().slice(0, 2)).toEqual(['Undo settle', 'New page by voice'])
+  })
+
   it('never puts Stop there', async () => {
     const g = await glasses()
     await g.open('Fix flaky checkout')

@@ -32,7 +32,8 @@ import { contentChanged, initialScroll, jumpToBottom, scrollNewer, scrollOlder, 
 import { swipes } from './swipes'
 import { ALL, asks, CARD_ROWS, cardDots, cardIds, cardLines, NEEDS, sideLines, spread } from './cards'
 import { placeSquares, SQUARE_PITCH } from './pixels'
-import { fitMenu, lastPickFirst, listActionItems, listMenu, MENU_SETTLE, MENU_SNOOZE, MENU_STOP, MENU_UNDO_SETTLE, settleItem, stopItem, undoItem } from './menus'
+import { menuItems, MENU_NAMES, type MenuKey, type MenuName } from './menuOrder'
+import { fitMenu, lastPickFirst, listActionItems, listMenu, MENU_SETTLE, MENU_SNOOZE, MENU_STOP, MENU_UNDO_SETTLE, settleItem, sortMenu, stopItem, undoItem } from './menus'
 import { snoozeUntilTomorrow } from '../t3/threadActions'
 
 type Sdk = typeof import('@evenrealities/even_hub_sdk')
@@ -106,6 +107,10 @@ const MENU_OPEN_ALERT = 14
 const MENU_PIN = 19
 /** What is at hand right now keeps its place at the top of the menu, and is not remembered as the last pick. */
 const MENU_URGENT = new Set([MENU_CANCEL_SEND, MENU_SEND_NOW, MENU_DISCARD, MENU_ALLOW, MENU_DENY, MENU_OPEN_ALERT, MENU_UNDO_SETTLE])
+const MENU_KEYS: Partial<Record<number, MenuKey>> = {
+  [MENU_SETTLE]: 'settle', [MENU_SNOOZE]: 'snooze', [MENU_PIN]: 'pin', [MENU_STOP]: 'stop', [MENU_RECORD]: 'record',
+  [MENU_TASK_RUN]: 'runTask', [MENU_TASK_PAUSE]: 'pauseTask', [MENU_PAGE_REFRESH]: 'updatePage', [MENU_REFRESH]: 'refresh', [MENU_NEW_PAGE]: 'newPage',
+}
 
 /** A picture on a page: a PNG for the glasses' image container. */
 interface ImageSlot { /** Text can stand in for it if the glasses refuse it. */ optional?: boolean; key: string; x: number; y: number; w: number; h: number; png: Uint8Array }
@@ -349,6 +354,36 @@ export class GlassesController {
     void this.store.set(SEEN_KEY, JSON.stringify(this.seen))
   }
 
+  /** The menu in the order set on the phone, with the last pick on top if that is on. */
+  private arrangeMenu(layout: string, menu: Array<[number, string]>) {
+    const [first, page] = layout.split(':')
+    const kind = first === 'page' ? page : first
+    const { menuOrder, lastPickFirst: lastOnTop } = this.fleet.state.settings
+    const name = MENU_NAMES.find((n): n is MenuName => n === kind)
+    if (name && menuOrder[name]) {
+      const items = menuItems(name, menuOrder)
+      menu = sortMenu(menu, id => {
+        if (MENU_URGENT.has(id)) return -1
+        const key = this.menuKey(id)
+        return key && items.includes(key) ? items.indexOf(key) : items.length
+      })
+    }
+    if (lastOnTop) menu = lastPickFirst(menu, this.lastPicks.get(kind), MENU_URGENT)
+    this.offered = { kind, menu }
+    return menu
+  }
+
+  /** What a menu item is called in the order set on the phone. */
+  private menuKey(id: number): MenuKey | undefined {
+    if (id >= MENU_PAGE && id < MENU_QUICK) {
+      const page = this.pages[id - MENU_PAGE]
+      return isThreadPage(page) ? 'ownPages' : `page:${page}` as MenuKey
+    }
+    if (id >= MENU_QUICK && id < MENU_SUGGEST) return 'quick'
+    if (id >= MENU_SUGGEST && id < MENU_SUGGEST + SUGGEST_IDS) return 'suggestion'
+    return MENU_KEYS[id]
+  }
+
   /** Not Stop: it cannot be undone, so it must not be what a quick second tap lands on. */
   private rememberPick(id: number) {
     const picked = this.offered.menu.find(([item]) => item === id)
@@ -368,9 +403,7 @@ export class GlassesController {
     if (menu) {
       const ids = new Set<number>()
       menu = menu.filter(([id]) => (ids.has(id) ? false : (ids.add(id), true))).slice(0, 10).map(([id, name]) => [id, menuLabel(name)])
-      const kind = nextLayout.split(':')[0]
-      menu = lastPickFirst(menu, this.lastPicks.get(kind), MENU_URGENT)
-      this.offered = { kind, menu }
+      menu = this.arrangeMenu(nextLayout, menu)
     }
     // The menu and the pictures' places are only applied when the page is rebuilt, so a change there is a new layout.
     const signature = `${nextLayout}|${menu ? menu.map(([id, name]) => `${id}=${name}`).join(',') : ''}|${images.map(i => [i.x, i.y, i.w, i.h].join()).join(';')}`
