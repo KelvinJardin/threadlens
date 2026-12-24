@@ -75,6 +75,8 @@ describe('widget bridge', () => {
     expect((await get('/notify')).status).toBe(405)
     expect(await (await get('/health')).json()).toEqual({ ok: true })
     expect((await web(`${url}/notify`, { method: 'POST', headers: phone, body: 'not json' })).status).toBe(200)
+    // The cap counts bytes: 30,000 three-byte characters are 90 kB.
+    expect((await web(`${url}/notify`, { method: 'POST', headers: phone, body: '€'.repeat(30_000) })).status).toBe(413)
   })
 
   it('sends one of each kind when asked', async () => {
@@ -95,5 +97,21 @@ describe('widget bridge', () => {
     t3.bodies.a = { snapshotSequence: 5, projection: { messages: [{ id: 'm', role: 'assistant', text: 'The tests pass.', streaming: false, createdAt: NOW }], visibleTurnItems: [] } }
     await change('a', 'All quiet', { status: 'completed', activityRunStatus: 'completed' })
     await vi.waitFor(async () => expect(await poll()).toMatchObject({ title: 'Finished: Thread a', description: 'The tests pass.' }))
+  })
+
+  it('requires BRIDGE_PATH on every route when configured', async () => {
+    await new Promise(resolve => { server.close(resolve); server.closeAllConnections() })
+    vi.stubEnv('BRIDGE_PATH', '/secret-prefix')
+    vi.resetModules()
+    server = (await import('./server')).main()
+    await new Promise(resolve => server.once('listening', resolve))
+    url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+
+    expect((await web(`${url}/health`)).status).toBe(404)
+    expect((await web(`${url}/notify`, { method: 'POST', headers: phone, body: '{}' })).status).toBe(404)
+    expect((await web(`${url}/wrong-prefix/health`)).status).toBe(404)
+    expect((await web(`${url}/secret-prefix/health`)).status).toBe(200)
+    expect((await web(`${url}/secret-prefix/widget?key=${KEY}`, { headers: phone })).status).toBe(200)
+    expect((await web(`${url}/secret-prefix/notify`, { method: 'POST', headers: phone, body: '{}' })).status).toBe(200)
   })
 })

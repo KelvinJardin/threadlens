@@ -1,4 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { PageMachine } from '../glasses/pages'
+import { emptyInsights } from '../t3/insights'
 import { DEFAULT_PREFS, isQuiet, Notifier, parsePrefs, type NotifyPrefs } from './notify'
 import type { SummaryThread } from './summary'
 import { notifyEndpoint } from './widget'
@@ -71,6 +76,15 @@ describe('Notifier', () => {
     expect(n.poll('phone', [notice.id])).toBeNull()
   })
 
+  it('tells only of pinned threads that failed by default', () => {
+    const n = bound()
+    ask(n, [thread('a', { status: 'running' }), thread('b', { status: 'running', pinIndex: null })])
+    ask(n, [thread('a', { status: 'failed' }), thread('b', { status: 'failed', pinIndex: null })])
+    const notice = n.poll('phone', [])!
+    expect(notice.title).toBe('Failed: Thread a')
+    expect(n.poll('phone', [notice.id])).toBeNull()
+  })
+
   it('does not count runs that ended before the bridge started', () => {
     const n = bound()
     ask(n, [thread('a')])
@@ -91,6 +105,87 @@ describe('Notifier', () => {
     const now = n.test(Date.now() - 1)
     expect(n.poll('phone', [])!.id).toBe(now.id)
     expect(n.poll('phone', [now.id])).toBeNull()
+  })
+})
+
+describe('limits and spend', () => {
+  const machine = (usedPercent: number, costUsd: number): PageMachine => ({
+    id: 'home', label: 'home', online: true,
+    insights: {
+      ...emptyInsights(),
+      limits: [{ key: 'a', driver: 'claudeAgent', provider: 'Claude', name: 'a@x.com', email: 'a@x.com', plan: null, source: null, machineId: 'home', workspaceId: null, windows: [{ id: 'w', kind: 'weekly', label: 'Weekly', usedPercent }], credits: 0, reset: null, unavailable: null }],
+      usage: { today: { costUsd, tokens: 0, cachedShare: 0 }, week: { costUsd, tokens: 0, cachedShare: 0 }, models: [] },
+    },
+  })
+  // 23:30 in London is already tomorrow in Tokyo.
+  const late = Date.parse('2026-12-13T23:30:00Z')
+  const nextDay = Date.parse('2026-12-14T23:30:00Z')
+
+  it('warns of a limit and of the budget once a day, in the phone\'s day', () => {
+    const n = bound({ budget: 25, tz: 'Europe/London' })
+    n.update([], () => '', [machine(95, 30)])
+    const limit = n.poll('phone', [], late)!
+    expect(limit).toMatchObject({ title: 'T3 Code limit', description: 'Claude weekly 95% used' })
+    const spend = n.poll('phone', [limit.id], late)!
+    expect(spend).toMatchObject({ title: 'T3 Code spend', description: "Today's spend is $30.00, over your $25.00 budget." })
+    expect(n.poll('phone', [spend.id], late)).toBeNull()
+    expect(n.poll('phone', [], nextDay)!.id).not.toBe(limit.id)
+  })
+
+  it('counts the day in the phone\'s time zone', () => {
+    const london = bound({ tz: 'Europe/London' }); london.update([], () => '', [machine(95, 0)])
+    const tokyo = bound({ tz: 'Asia/Tokyo' }); tokyo.update([], () => '', [machine(95, 0)])
+    expect(london.poll('phone', [], late)!.id).toMatch(/2026-12-13$/)
+    expect(tokyo.poll('phone', [], late)!.id).toMatch(/2026-12-14$/)
+  })
+
+  it('stays quiet under the limit and the budget, or when turned off', () => {
+    const under = bound({ budget: 25 }); under.update([], () => '', [machine(80, 20)])
+    expect(under.poll('phone', [], late)).toBeNull()
+    const off = bound({ budget: 25, limitPercent: 0, overBudget: false }); off.update([], () => '', [machine(95, 30)])
+    expect(off.poll('phone', [], late)).toBeNull()
+  })
+})
+
+describe('saved state', () => {
+  let dir = ''
+  afterEach(() => { if (dir) rmSync(dir, { recursive: true }); vi.restoreAllMocks() })
+  const fileIn = () => { dir = mkdtempSync(join(tmpdir(), 'notify-')); return join(dir, 'state/notify.json') }
+
+  it('does not show a pop-up again after a restart', () => {
+    const file = fileIn()
+    const before = new Notifier(file)
+    before.bind('phone', DEFAULT_PREFS)
+    ask(before, [asking('a')])
+    const notice = before.poll('phone', [])!
+    before.poll('phone', [notice.id])
+    const after = new Notifier(file)
+    ask(after, [asking('a')])
+    expect(after.knows('phone')).toBe(true)
+    expect(after.poll('phone', [])).toBeNull()
+  })
+
+  it('writes the whole file privately, with nothing left beside it', () => {
+    const file = fileIn()
+    new Notifier(file).bind('phone', DEFAULT_PREFS)
+    expect(readdirSync(join(dir, 'state'))).toEqual(['notify.json'])
+    expect(statSync(file).mode & 0o777).toBe(0o600)
+    expect(statSync(join(dir, 'state')).mode & 0o777).toBe(0o700)
+  })
+
+  it('starts empty and says so when the file is corrupt', () => {
+    const file = fileIn()
+    new Notifier(file).bind('phone', DEFAULT_PREFS)
+    writeFileSync(file, '{"recipients": [')
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect(new Notifier(file).knows('phone')).toBe(false)
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('cannot read'))
+  })
+
+  it('starts quietly when there is no file yet', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect(new Notifier(fileIn()).boundCount).toBe(0)
+    expect(error).not.toHaveBeenCalled()
   })
 })
 
@@ -115,4 +210,5 @@ describe('prefs', () => {
 
 it('puts the notify endpoint next to the widget endpoint', () => {
   expect(notifyEndpoint('https://home.example.ts.net:8444/widget')).toBe('https://home.example.ts.net:8444/notify')
+  expect(notifyEndpoint('https://home.example.ts.net:8444/secret-path/widget')).toBe('https://home.example.ts.net:8444/secret-path/notify')
 })

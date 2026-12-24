@@ -4,6 +4,8 @@ Please [report security concerns privately on GitHub](https://github.com/astorre
 
 If a phone is lost or a session may have been exposed, revoke its Thread Lens sessions on the T3 server. [Revocation instructions](docs/wiki/Connections-and-privacy.md#revoke-access).
 
+If you self-host the optional widget bridge with glasses pop-ups, keep it private to your tailnet or VPN and set `BRIDGE_PATH` to a random secret path prefix (matching `VITE_WIDGET_ENDPOINT`) so `/notify` polls require that secret in addition to the phone's Even ID.
+
 ## Maintenance
 
 Fixes target the current main branch and the next Even Hub build. Maintainers should acknowledge reports privately, coordinate a fix, test it and publish an advisory when appropriate. Keep report details out of public CI.

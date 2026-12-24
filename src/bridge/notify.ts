@@ -6,7 +6,7 @@
  * so the bridge trusts a recipient id only after it came with the right key on a widget data request.
  * That request also carries the phone's choices (what to notify about, quiet hours, how much to say).
  */
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { money, todaySpend, usageAccounts, type PageMachine } from '../glasses/pages'
 import { DEFAULT_NOTIFY, normalizeNotify, type NotifySettings } from '../settings'
@@ -109,14 +109,23 @@ export class Notifier {
 
   constructor(private readonly file?: string) {
     if (!file) return
+    let saved: { recipients?: unknown; prefs?: Record<string, unknown>; acked?: Record<string, unknown> }
     try {
-      const saved = JSON.parse(readFileSync(file, 'utf8')) as { recipients?: unknown; prefs?: Record<string, unknown> }
-      if (Array.isArray(saved.recipients)) this.recipients = saved.recipients.filter((r): r is string => typeof r === 'string')
-      for (const [id, p] of Object.entries(saved.prefs ?? {})) {
-        const prefs = parsePrefs(JSON.stringify(p))
-        if (prefs) this.prefs.set(id, prefs)
-      }
-    } catch { /* first run */ }
+      saved = JSON.parse(readFileSync(file, 'utf8')) ?? {}
+    } catch (error) {
+      // No file yet is a first run. Anything else forgets every phone, so say so.
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.error(`notify: cannot read ${file}, starting empty: ${error instanceof Error ? error.message : error}`)
+      return
+    }
+    if (Array.isArray(saved.recipients)) this.recipients = saved.recipients.filter((r): r is string => typeof r === 'string')
+    for (const [id, p] of Object.entries(saved.prefs ?? {})) {
+      const prefs = parsePrefs(JSON.stringify(p))
+      if (prefs) this.prefs.set(id, prefs)
+    }
+    // What each phone already showed, so a restart does not show it again.
+    for (const [id, ids] of Object.entries(saved.acked ?? {})) {
+      if (Array.isArray(ids)) this.acked.set(id, ids.filter((i): i is string => typeof i === 'string').slice(-ACKED_MAX))
+    }
   }
 
   get boundCount() { return this.recipients.length }
@@ -137,9 +146,12 @@ export class Notifier {
   private save() {
     if (!this.file) return
     try {
-      mkdirSync(dirname(this.file), { recursive: true })
-      const prefs = Object.fromEntries(this.recipients.flatMap(r => (this.prefs.has(r) ? [[r, this.prefs.get(r)]] : [])))
-      writeFileSync(this.file, JSON.stringify({ recipients: this.recipients, prefs }) + '\n', { mode: 0o600 })
+      mkdirSync(dirname(this.file), { recursive: true, mode: 0o700 })
+      const mine = <T>(map: Map<string, T>) => Object.fromEntries(this.recipients.flatMap(r => (map.has(r) ? [[r, map.get(r)]] : [])))
+      // A whole new file, then a rename: a crash mid-write cannot leave half a file behind.
+      const temp = `${this.file}.${process.pid}.tmp`
+      writeFileSync(temp, JSON.stringify({ recipients: this.recipients, prefs: mine(this.prefs), acked: mine(this.acked) }) + '\n', { mode: 0o600 })
+      renameSync(temp, this.file)
     } catch (error) {
       console.error(`notify: cannot save ${this.file}: ${error instanceof Error ? error.message : error}`)
     }
@@ -243,8 +255,10 @@ export class Notifier {
     if (!this.knows(recipient)) return null
     const ids = Array.isArray(receivedIds) ? receivedIds.filter((id): id is string => typeof id === 'string') : []
     const acked = this.acked.get(recipient) ?? []
-    const next = [...acked, ...ids.filter(id => !acked.includes(id))].slice(-ACKED_MAX)
+    const fresh = ids.filter(id => !acked.includes(id))
+    const next = [...acked, ...fresh].slice(-ACKED_MAX)
     this.acked.set(recipient, next)
+    if (fresh.length) this.save()
     const prefs = this.prefs.get(recipient) ?? DEFAULT_PREFS
     const test = this.tests.filter(t => t.at <= now).sort((a, b) => a.at - b.at).find(t => !next.includes(t.id))
     if (test) return test.make(prefs)

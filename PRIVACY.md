@@ -21,7 +21,7 @@ When recording finishes, transcription on your paired T3 server can start during
 
 ## Dashboard widget and glasses pop-ups
 
-Only builds you make yourself with your own widget bridge have these. The Even Realities app then asks your bridge for the widget and for pop-ups about once a minute, and sends the widget key, your pop-up choices, daily budget and time zone, and an ID that Even assigns to your phone. Your bridge stores that ID with your choices so it knows where a pop-up may go. A pop-up carries the thread's name, and a short summary of its question or reply if you ask for one.
+Only builds you make yourself with your own widget bridge have these. The Even Realities app on your phone polls your bridge directly for the widget and for pop-ups about once a minute, and delivers pop-ups to the glasses over Bluetooth — pop-up text does not pass through Even's servers. Each widget request sends the widget key, your pop-up choices, daily budget and time zone, and an ID that Even assigns to your phone. Your bridge stores that ID with your choices and the IDs of the pop-ups it already showed, so it knows where a pop-up may go and does not repeat one. When a run finishes or fails, the bridge reads that thread's latest reply, for the summary. A pop-up carries the thread's name, and a short summary of its question or reply if you ask for one.
 
 ## Stored on your phone
 
