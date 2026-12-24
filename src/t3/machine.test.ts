@@ -460,6 +460,24 @@ describe('reading aloud', () => {
     vi.unstubAllGlobals()
   })
 
+  it('asked for again while it is coming joins it; another reading ends it first', async () => {
+    const order: string[] = []
+    const { machine, requests } = speaking({ '/local/stream': () => { order.push('make'); return Response.json({ token: 't' }) } })
+    vi.stubGlobal('MediaSource', class extends EventTarget { static isTypeSupported() { return true } })
+    vi.stubGlobal('XMLHttpRequest', class { open() {} overrideMimeType() {} send() { order.push('download') } abort() { order.push('abort') } })
+    const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:live')
+    const made = () => requests.filter(r => r.path === '/local/stream').length
+    // Twice before T3 has answered, and once after.
+    await Promise.all([machine.speech('Joined', on), machine.speech('Joined', on)])
+    await machine.speech('Joined', on)
+    expect(made()).toBe(1)
+    await machine.speech('Another', on)
+    expect(made()).toBe(2)
+    expect(order).toEqual(['make', 'download', 'abort', 'make', 'download'])
+    create.mockRestore()
+    vi.unstubAllGlobals()
+  })
+
   it('says so when T3 does not answer and nothing is kept', async () => {
     const { server, machine } = setup()
     server.fetch.mockReturnValue(new Promise(() => {}))

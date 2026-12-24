@@ -56,7 +56,11 @@ beforeEach(() => {
 })
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
-const start = () => ({ download: oneDownload('http://t3/a.mp3')!, media: FakeMedia.last, xhr: FakeXhr.last })
+const start = () => {
+  const download = oneDownload('http://t3/a.mp3')!
+  const player = download.play()
+  return { download, player, media: FakeMedia.last, xhr: FakeXhr.last }
+}
 
 describe('oneDownload', () => {
   it('is not there on a phone that cannot play audio as it arrives', () => {
@@ -67,8 +71,8 @@ describe('oneDownload', () => {
   })
 
   it('gives the player each part as it arrives, and has the whole audio at the end', async () => {
-    const { download, media, xhr } = start()
-    expect(download.url).toBe('blob:live')
+    const { download, player, media, xhr } = start()
+    expect(player.url).toBe('blob:live')
     xhr.arrive(1, 0xff)
     media.open()
     expect(media.buffer.got).toEqual([1, 0xff])
@@ -115,10 +119,10 @@ describe('oneDownload', () => {
   })
 
   it('no longer played: frees the URL once, and the rest still comes', async () => {
-    const { download, media, xhr } = start()
+    const { download, player, media, xhr } = start()
     xhr.arrive(1)
-    download.release()
-    download.release()
+    player.release()
+    player.release()
     media.open()
     xhr.arrive(2)
     xhr.onload()
@@ -126,6 +130,21 @@ describe('oneDownload', () => {
     expect(media.buffer.got).toEqual([])
     expect(xhr.abort).not.toHaveBeenCalled()
     expect((await download.whole)?.size).toBe(2)
+  })
+
+  it('played again while it is still coming: that player gets it from the start', () => {
+    const { download, player, media, xhr } = start()
+    media.open()
+    xhr.arrive(1)
+    player.release()
+    download.play()
+    const again = FakeMedia.last
+    again.open()
+    expect(again.buffer.got).toEqual([1])
+    again.buffer.taken()
+    xhr.arrive(2)
+    expect(again.buffer.got).toEqual([1, 2])
+    expect(FakeXhr.last).toBe(xhr)
   })
 
   it('aborted: the download ends and nothing is kept', async () => {
