@@ -64,3 +64,35 @@ describe('Recorder pause/resume', () => {
     expect((await r.release())?.pcm.byteLength).toBe(0)
   })
 })
+
+describe('Recorder length limit', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+
+  it('stops at the length set when the recording starts, not counting pauses', async () => {
+    const onLimit = vi.fn()
+    let max = 60_000
+    const r = new Recorder(fakeBridge().bridge, onLimit, () => max)
+    max = 120_000
+    await r.start(0 as never)
+    r.push(chunk(64))
+    vi.advanceTimersByTime(100_000)
+    await r.pause()
+    vi.advanceTimersByTime(60_000)
+    await r.start(0 as never)
+    vi.advanceTimersByTime(19_999)
+    expect(onLimit).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(onLimit).toHaveBeenCalledOnce()
+  })
+
+  it('stops on the amount of audio too, when timers run late', async () => {
+    const onLimit = vi.fn()
+    const r = new Recorder(fakeBridge().bridge, onLimit, () => 2000)
+    await r.start(0 as never)
+    r.push(chunk(63_999))
+    expect(onLimit).not.toHaveBeenCalled()
+    r.push(chunk(1))
+    expect(onLimit).toHaveBeenCalled()
+  })
+})
