@@ -1074,7 +1074,7 @@ describe('hearing a recording before it is sent', () => {
     const heard = vi.spyOn(g.demo(), 'transcribe').mockResolvedValue(words)
     const speech = vi.spyOn(g.demo(), 'speech').mockImplementation(async (text, _settings, cache) => await cache!.lookup(text) ?? {
       url: 'http://t3/speech.mp3', rate: 1,
-      onEnded: words => { void cache!.save(text, async () => new Blob(['mp3']), { model: '', voice: '', rate: 1, words }) },
+      onEnded: words => { void cache!.save(text, async () => ({ audio: new Blob(['mp3']), words }), { model: '', voice: '', rate: 1 }) },
     })
     const sent = vi.spyOn(g.demo(), 'sendText')
     await g.open('Release notes')
