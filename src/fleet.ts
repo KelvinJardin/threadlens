@@ -1,5 +1,5 @@
 import type { Net } from './net'
-import { DEFAULT_SETTINGS, loadSettings, normalizePages, pagePrompt, saveSettings, UPDATE_RULE, threadPageId, type NewThreadSettings, type Page, type PageUpdates, type ThreadPage } from './settings'
+import { DEFAULT_SETTINGS, loadSettings, newThreadFor, normalizePages, pagePrompt, readAloudFor, saveSettings, UPDATE_RULE, threadPageId, type NewThreadDefaults, type NewThreadSettings, type Page, type PageUpdates, type ReadAloudSettings, type ThreadPage } from './settings'
 import { CANDIDATE_ORIGINS } from './config'
 import { diagnose, type DiagStep } from './t3/diagnose'
 import { exchangePairing, fetchConnectOrigin, fetchDescriptor, findServer, sessionIdForRemoval, type Descriptor } from './t3/http'
@@ -323,7 +323,7 @@ export class Fleet {
     const machine = this.defaultMachine
     if (!machine) throw new Error('No T3 machine paired.')
     const title = `Glasses page: ${description.slice(0, 40)}`
-    const threadId = await machine.launch({ settings: this.state.settings, title, text: `${pagePrompt(updates)}\n\n${description}` })
+    const threadId = await machine.launch({ settings: newThreadFor(this.state.settings, machine.id), title, text: `${pagePrompt(updates)}\n\n${description}` })
     await this.addPage({ id: threadPageId(machine.id, threadId), machineId: machine.id, threadId, title: description.slice(0, 24), updates })
   }
 
@@ -362,6 +362,27 @@ export class Fleet {
     this.state = { ...this.state, settings }
     await saveSettings(this.store, settings)
     this.recompute(true)
+  }
+
+  /** Changes one machine's read-aloud setup; it becomes that machine's own from then on. */
+  async updateReadAloud(machineId: string, patch: Partial<ReadAloudSettings>) {
+    const settings = this.state.settings
+    const own = { ...readAloudFor(settings, machineId), ...patch }
+    await this.updateSettings({ readAloudByMachine: { ...settings.readAloudByMachine, [machineId]: own } })
+  }
+
+  /** Changes one machine's defaults for new threads; they become that machine's own from then on. */
+  async updateNewThread(machineId: string, patch: Partial<NewThreadDefaults>) {
+    const settings = this.state.settings
+    const { projectId, instanceId, model, runtimeMode } = newThreadFor(settings, machineId)
+    const own = { projectId, instanceId, model, runtimeMode, ...patch }
+    await this.updateSettings({ newThreadByMachine: { ...settings.newThreadByMachine, [machineId]: own } })
+  }
+
+  /** Whether any machine reads aloud: then the phone needs its sound turned on. */
+  get readsAloud(): boolean {
+    const ids = [...this.machines.keys()]
+    return ids.some(id => readAloudFor(this.state.settings, id).enabled)
   }
 
   private async persist() {
