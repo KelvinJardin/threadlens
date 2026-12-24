@@ -11,6 +11,7 @@ import { isBusy, isGlassesThread, isOtherThread, toPinned } from './pinned'
 import { closeRpc, rpc, warmRpc } from './rpc'
 import { parseServerConfig, type ServerConfig } from './serverConfig'
 import { setThreadPinned, respondToRequest, sendTextMessage, sendVoiceMessage, type RequestResponse } from './send'
+import { oneDownload } from '../audio/oneDownload'
 import { speechCache, speechKey } from '../audio/speechCache'
 import { chooseSpeech, readCatalog, readTimings, startSpeech, type SpeechCatalog, type SynthesisProvider } from './readAloud'
 import type { SpeechAudio } from '../audio/speaker'
@@ -478,18 +479,23 @@ export class Machine {
   async speech(text: string, settings: ReadAloudSettings): Promise<SpeechAudio> {
     if (!settings.enabled) throw new Error('Read aloud is off. Turn it on in the phone app.')
     const provider = settings.provider
-    const choice = chooseSpeech(await this.speechCatalog(provider), settings)
     const cache = speechCache()
-    const key = speechKey({ origin: this.session.origin, provider, model: choice.model, voice: choice.voice, speed: choice.speed, text })
-    const kept = await cache.lookup(key, choice.rate)
+    const { model, voice, speed } = settings
+    const key = speechKey({ origin: this.session.origin, provider, model, voice, speed, text })
+    // Before anything is asked of the server, so a kept reply plays without a connection.
+    const kept = await cache.lookup(key)
     if (kept) return kept
+    const choice = chooseSpeech(await this.speechCatalog(provider), settings)
     const { url, token } = await this.guard(() => startSpeech(this.net, this.session, provider, text, choice))
+    const download = oneDownload(url)
     return {
-      url,
+      url: download?.url ?? url,
       rate: choice.rate,
       timings: after => readTimings(this.net, this.session, token, after),
       // Played to the end: keep a copy for an hour, so reading it again asks the server for nothing.
-      onEnded: (words, seconds) => { void cache.save(key, url, u => this.fetchAudio(u), words, seconds) },
+      // The copy is what was just played; where the phone only plays the URL itself, it is read again.
+      onEnded: (words, duration) => { void cache.save(key, async () => download?.audio() ?? this.fetchAudio(url), { rate: choice.rate, words, duration }) },
+      release: download?.release,
     }
   }
 

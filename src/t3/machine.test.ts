@@ -448,6 +448,41 @@ describe('reading aloud', () => {
     vi.unstubAllGlobals()
   })
 
+  it('plays a kept reply when the server cannot be reached', async () => {
+    const { machine } = speaking()
+    vi.stubGlobal('XMLHttpRequest', class { status = 200; response = new Blob(['mp3']); onload = () => {}; open() {} send() { this.onload() } })
+    ;(await machine.speech('Offline', { ...on, speed: 1.5 })).onEnded!([], 1)
+    await settle()
+    // Opened again: the list of voices is not known yet, and nothing answers.
+    const reopened = speaking({ '/local/models': () => { throw new TypeError('offline') } }).machine
+    await expect(reopened.speech('Offline', { ...on, speed: 1.5 })).resolves.toMatchObject({ url: expect.stringMatching(/^blob:/), rate: 1.5 })
+    await expect(reopened.speech('Never heard', on)).rejects.toThrow()
+    vi.unstubAllGlobals()
+  })
+
+  it('keeps what was played without downloading it again, where the phone can play it as it arrives', async () => {
+    const { machine } = speaking()
+    const sent: string[] = []
+    vi.stubGlobal('MediaSource', class extends EventTarget { static isTypeSupported() { return true } })
+    vi.stubGlobal('XMLHttpRequest', class {
+      status = 200; responseText = 'mp3'; onload = () => {}; url = ''
+      open(_: string, url: string) { this.url = url }
+      overrideMimeType() {}
+      send() { sent.push(this.url); this.onload() }
+    })
+    const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:live')
+    const audio = await machine.speech('Once', on)
+    expect(audio.url).toBe('blob:live')
+    audio.onEnded!([], 1)
+    await settle()
+    expect(sent).toHaveLength(1)
+    await machine.speech('Once', on)
+    expect(sent).toHaveLength(1)
+    expect((create.mock.lastCall![0] as Blob).size).toBe(3)
+    create.mockRestore()
+    vi.unstubAllGlobals()
+  })
+
   it('reads the newest reply of a thread that is not open', async () => {
     const { server, machine } = setup()
     server.bodies.a = body([say('1', 'Old'), say('2', 'Go on', 'user'), say('3', 'Done')])

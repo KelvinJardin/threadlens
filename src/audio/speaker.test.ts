@@ -78,3 +78,19 @@ describe('Speaker and kept audio', () => {
     expect(onEnded).not.toHaveBeenCalled()
   })
 })
+
+describe('Speaker rate', () => {
+  it('is set again when a source resets it, with one listener however many replies are read', async () => {
+    const listen = vi.spyOn(FakeAudio.prototype, 'addEventListener')
+    const s = new Speaker()
+    for (const rate of [1, 1.5, 2]) {
+      await s.speak('reply', 'hello', async () => ({ url: 'http://t3/a.mp3', rate }))
+      const audio = (s as unknown as { audio: FakeAudio }).audio
+      audio.playbackRate = 1
+      audio.dispatchEvent(new Event('loadedmetadata'))
+      expect(audio.playbackRate).toBe(rate)
+    }
+    expect(listen.mock.calls.filter(([type]) => type === 'loadedmetadata')).toHaveLength(1)
+    listen.mockRestore()
+  })
+})

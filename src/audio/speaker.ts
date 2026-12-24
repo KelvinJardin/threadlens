@@ -12,7 +12,7 @@ export interface SpeechAudio {
   timings?: (after: number) => Promise<SpeechTimings>
   /** Called once the audio has played to the end, with its word timings (empty unless all arrived). */
   onEnded?: (words: SpokenWord[], durationSeconds?: number) => void
-  /** Frees the audio (a kept copy's object URL) once it is no longer played. */
+  /** Frees the audio (its object URL, and a download still running) once it is no longer played. */
   release?: () => void
 }
 
@@ -84,7 +84,7 @@ export class Speaker {
     if (this.audio) return this.audio
     const audio = new Audio()
     audio.preload = 'auto'
-    // A reply's audio: the server's stream (http) or a kept copy (blob). Not the unlock silence (data).
+    // A reply's audio: the server's stream (http, or blob while it downloads) or a kept copy (blob). Not the unlock silence (data).
     const speech = () => audio.src.startsWith('http') || audio.src.startsWith('blob:')
     audio.addEventListener('playing', () => { if (speech()) this.set('playing') })
     // Paused from elsewhere (headphone button, the phone's media controls). Not the pause before 'ended'.
@@ -98,6 +98,8 @@ export class Speaker {
       }
       this.set('idle', 'ended')
     })
+    // Some web views reset the rate when a new source loads.
+    audio.addEventListener('loadedmetadata', () => { if (this.current) audio.playbackRate = this.current.rate })
     audio.addEventListener('error', () => { if (speech()) this.set('idle', 'failed') })
     this.audio = audio
     return audio
@@ -172,8 +174,6 @@ export class Speaker {
     const audio = this.element()
     audio.src = next.url
     audio.playbackRate = next.rate
-    // Some web views reset the rate when a new source loads.
-    audio.addEventListener('loadedmetadata', () => { audio.playbackRate = next.rate }, { once: true })
     if (this.pauseWhenReady) {
       this.pauseWhenReady = false
       this.set('paused')
