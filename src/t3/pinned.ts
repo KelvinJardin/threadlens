@@ -59,7 +59,8 @@ export function toPinned(t: ThreadShell, projects: Map<string, string>, machine:
       needsInput: t.pendingRuntimeRequest !== null,
       updatedAt: t.updatedAt,
       runStartedAt: isBusy(effectiveStatus(t)) ? t.activityRunStartedAt ?? null : null,
-      ...(t.group ? { group: { id: t.group.id, name: t.group.name } } : {}),
+      ...(t.createdBy === 'agent' ? { byAgent: true } : {}),
+      ...(t.group ? { group: { id: t.group.id, name: t.group.name }, createdAt: t.createdAt } : {}),
   }
 }
 
@@ -80,6 +81,15 @@ export function byProject(threads: PinnedThread[]): Array<{ project: string; thr
 export const NO_PROJECT = 'No project'
 
 export interface GroupOfThreads { id: string; name: string; threads: PinnedThread[] }
+
+/**
+ * The thread that runs a group: the first one you started yourself, when agents started others in it. T3
+ * does not mark it, so a group with only your own threads, or only agents' threads, has none.
+ */
+export function coordinatorOf(threads: PinnedThread[]): PinnedThread | undefined {
+  if (!threads.some(t => t.byAgent)) return undefined
+  return threads.filter(t => !t.byAgent).sort((a, b) => Date.parse(a.createdAt ?? '') - Date.parse(b.createdAt ?? ''))[0]
+}
 
 /**
  * Threads by their T3 group, groups in the order their first thread comes, and the threads left over. A

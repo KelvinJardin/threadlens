@@ -625,7 +625,10 @@ export class GlassesController {
     // state borrows the header so it is not lost here.
     const transient = this.recorder.busy || this.sending || this.hold || this.notice ? this.statusRow(false).text : undefined
     const selected = this.threadAt(rows, cursor)
-    const actions = selected && this.machineOf(selected)?.canOperateTasks ? [...listActionItems(), ...this.pinMenu(selected)] : []
+    // A group's row keeps the menu of the threads around it: another menu means redrawing the whole page on
+    // each swipe past the row, which is slow.
+    const near = selected ?? this.groupOnRow(rows[cursor].key)?.threads[0]
+    const actions = near && this.machineOf(near)?.canOperateTasks ? [...listActionItems(), ...this.pinMenu(near)] : []
     const head = this.headerBoxes(left, transient)
     return this.draw(`list:${bar.thumb ? 'bar' : 'nobar'}:${head.key}`, [
       ...head.boxes,
@@ -1153,10 +1156,14 @@ export class GlassesController {
     const rows = this.rows()
     const row = rows[this.cursor(rows)]
     if (row.key === 'new') return void this.newThread()
-    const group = this.order.entries.find((e): e is GroupEntry => 'open' in e && groupKey(e.group.id) === row.key)
-    if (group) return this.toggleGroup(group.group.id)
+    const group = this.groupOnRow(row.key)
+    if (group) return this.toggleGroup(group.id)
     const thread = this.threads.find(t => keyOf(t) === row.key)
     if (thread) void this.open(thread)
+  }
+
+  private groupOnRow(key: string) {
+    return this.order.entries.find((e): e is GroupEntry => 'open' in e && groupKey(e.group.id) === key)?.group
   }
 
   /** Opens or closes a group's row, which stays highlighted. */
@@ -2436,6 +2443,8 @@ export class GlassesController {
         if (reply) void this.sendQuick(reply)
       } else if (item >= MENU_SUGGEST && item < MENU_SUGGEST + SUGGEST_IDS) {
         void this.sendSuggestion(item)
+      } else if (this.screen === 'list' && [MENU_SETTLE, MENU_SNOOZE, MENU_PIN].includes(item) && !this.actionThread()) {
+        void this.showNotice('Highlight a thread first.', 3000)
       } else if (item === MENU_SETTLE) {
         const thread = this.actionThread()
         if (thread) void this.settleThread(thread)

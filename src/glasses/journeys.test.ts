@@ -173,6 +173,27 @@ describe('getting around', () => {
     expect(g.text('selected')).toContain('New thread')
   })
 
+  it('passes a group row without redrawing the whole page, and its menu changes no thread', async () => {
+    const g = await glasses()
+    const demo = g.demo() as unknown as { threads: Map<string, { shell: object }>; publish(): void }
+    const group = { id: 'g', name: 'Platform work' }
+    demo.threads.get('o1')!.shell = { ...demo.threads.get('o1')!.shell, group, createdBy: 'agent' }
+    demo.threads.get('o2')!.shell = { ...demo.threads.get('o2')!.shell, group, createdBy: 'user' }
+    demo.publish()
+    await g.wait(1000)
+    await g.choose('Platform work')
+    await g.pick('Settle')
+    expect(g.screen()).toContain('Highlight a thread first')
+    await g.wait(4000)
+    await g.tap()
+    const redraw = vi.spyOn(g.bridge, 'rebuildPageContainer')
+    await g.down()
+    expect(g.text('selected')).toContain('Bump Node to 24 · coordinator')
+    await g.up()
+    expect(g.text('selected')).toContain('Platform work')
+    expect(redraw).not.toHaveBeenCalled()
+  })
+
   it('opens a T3 group from its row, goes into a thread and back, and closes it on a double tap', async () => {
     const g = await glasses()
     const demo = g.demo() as unknown as { threads: Map<string, { shell: object }>; publish(): void }
@@ -182,7 +203,6 @@ describe('getting around', () => {
     await g.choose('Platform work')
     expect(g.text('selected')).toContain('2 threads')
     expect(g.screen()).not.toContain('Bump Node')
-    expect(g.menu()).not.toContain('Settle')
     await g.tap()
     expect(g.text('selected')).toContain('Platform work')
     expect(g.text('body')).toContain('Bump Node')

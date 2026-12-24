@@ -3,7 +3,7 @@ import { isDenyDecision } from './decisions'
 import { charWidth, fitWidth, LINE_PX, SAFETY_PX, textWidth, wrapWidth } from './font'
 import { FIT_NOTE_START, type ListField } from '../settings'
 import type { Glance } from '../t3/machine'
-import { byGroup, byProject, isAsking, isBusy, NO_PROJECT, type GroupOfThreads } from '../t3/pinned'
+import { byGroup, byProject, coordinatorOf, isAsking, isBusy, NO_PROJECT, type GroupOfThreads } from '../t3/pinned'
 import type { PinnedThread, ThreadMessage, ThreadStatus } from '../t3/types'
 
 /**
@@ -128,7 +128,7 @@ export const attentionFirst = (threads: PinnedThread[], unread: (t: PinnedThread
 /** A T3 group's row. Open, its threads follow it, each as a `member`. */
 export interface GroupEntry { group: GroupOfThreads; open: boolean }
 /** A thread under its open group. */
-export interface MemberEntry { member: PinnedThread }
+export interface MemberEntry { member: PinnedThread; coordinator?: boolean }
 export type ListEntry = PinnedThread | GroupEntry | MemberEntry
 
 /**
@@ -142,7 +142,7 @@ export interface Grouping { projects: boolean; openGroups: ReadonlySet<string> |
 
 /**
  * Pinned threads, then the rest, each with what needs you and what is new on top. A T3 group moves as one
- * and ranks as its most urgent thread. Grouped by project, everything that needs you comes first, then the
+ * and ranks as its most urgent thread; its coordinator is always first in it. Grouped by project, everything that needs you comes first, then the
  * pinned threads, then the groups (they can span projects), then each project under its name.
  */
 export function orderThreads(pinned: PinnedThread[], others: PinnedThread[], unread: (t: PinnedThread) => boolean, { projects, openGroups }: Grouping): ThreadOrder {
@@ -158,10 +158,11 @@ export function orderThreads(pinned: PinnedThread[], others: PinnedThread[], unr
   const add = (list: Unit[]) => {
     for (const u of list) {
       if (!('threads' in u)) { order.threads.push(u); order.entries.push(u); continue }
-      const members = attentionFirst(u.threads, unread)
+      const lead = coordinatorOf(u.threads)
+      const members = [...(lead ? [lead] : []), ...attentionFirst(u.threads.filter(t => t !== lead), unread)]
       const open = openGroups!.has(u.id)
       order.threads.push(...members)
-      order.entries.push({ group: { ...u, threads: members }, open }, ...(open ? members.map(member => ({ member })) : []))
+      order.entries.push({ group: { ...u, threads: members }, open }, ...(open ? members.map(member => ({ member, coordinator: member === lead })) : []))
     }
   }
   const heading = (title: string) => order.headings.set(order.entries.length, title)
@@ -225,7 +226,7 @@ export function buildRows(
   return [NEW_ROW, ...entries.slice(0, loaded).flatMap((entry, i) => {
     const heading = headings.get(i)
     const row = 'group' in entry && 'open' in entry ? groupRow(entry, unread)
-      : 'member' in entry ? { ...threadRow(entry.member, unread(entry.member), now, detail(entry.member)), indent: true }
+      : 'member' in entry ? { ...threadRow(entry.member, unread(entry.member), now, [entry.coordinator ? 'coordinator' : '', detail(entry.member)].filter(Boolean).join(' · ')), indent: true }
       : threadRow(entry, unread(entry), now, detail(entry))
     return heading === undefined ? [row] : [headingRow(heading), row]
   })]
