@@ -45,7 +45,7 @@ function MenuOrderSection({ fleet, state: { settings: s } }: { fleet: Fleet; sta
     <Section
       label="Glasses menu"
       action={s.menuOrder[menu] && <ResetButton onClick={reset} />}
-      note="Items show only when they apply. Alerts, Allow and Deny, undo and recording controls are always at the top. The glasses show ten items at most; quick replies are left out first."
+      note="Items show only when they apply. Alerts, Allow and Deny, undo and recording controls are always at the top. The glasses show ten items at most. Past that, quick replies and then the last pages are left out, whatever the order."
     >
       <ToggleRow label="Last pick first" hint="What you chose last on that kind of screen moves to the top the next time the glasses redraw it. Never Stop." checked={s.lastPickFirst} onChange={lastPickFirst => void fleet.updateSettings({ lastPickFirst })} />
       <Row label="Order of the menu on">

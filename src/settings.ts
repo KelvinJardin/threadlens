@@ -330,7 +330,7 @@ export const DEFAULT_SETTINGS: NewThreadSettings = {
   perModelLimits: true,
   readAloud: DEFAULT_READ_ALOUD,
   menuOrder: {},
-  lastPickFirst: true,
+  lastPickFirst: false,
 }
 
 const KEY = 't3g2.settings'
@@ -368,7 +368,7 @@ export function normalizeSettings(raw: unknown): NewThreadSettings {
     perModelLimits: typeof o.perModelLimits === 'boolean' ? o.perModelLimits : true,
     readAloud: normalizeReadAloud(o.readAloud),
     menuOrder: normalizeMenuOrder(o.menuOrder),
-    lastPickFirst: typeof o.lastPickFirst === 'boolean' ? o.lastPickFirst : true,
+    lastPickFirst: o.lastPickFirst === true,
   }
 }
 
