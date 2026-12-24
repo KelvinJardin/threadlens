@@ -221,7 +221,7 @@ describe('the menu remembers the last pick', () => {
   })
 
   it('leaves what is urgent on top', async () => {
-    const g = await glasses({ settings: { menuOrder: { list: ['newPage', 'page:usage', 'settle', 'snooze', 'pin', 'page:dashboard', 'page:tasks', 'ownPages'] } } })
+    const g = await glasses({ settings: { lastPickFirst: false, menuOrder: { list: ['newPage', 'page:usage', 'settle', 'snooze', 'pin', 'page:dashboard', 'page:tasks', 'ownPages'] } } })
     await g.choose('Release notes')
     await g.pick('Settle')
     expect(g.menu().slice(0, 2)).toEqual(['Undo settle', 'New page by voice'])
