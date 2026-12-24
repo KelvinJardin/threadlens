@@ -845,7 +845,10 @@ describe('hearing a recording before it is sent', () => {
   async function recorded({ words = 'Ship it on Friday' as string | null, settings = {} as Partial<NewThreadSettings> } = {}) {
     const g = await glasses({ settings: { reviewBeforeSend: true, sendDelay: 0, readAloud: { ...DEFAULT_SETTINGS.readAloud, enabled: true }, ...settings } })
     const heard = vi.spyOn(g.demo(), 'transcribe').mockResolvedValue(words)
-    const speech = vi.spyOn(g.demo(), 'speech').mockImplementation(async () => ({ url: 'http://t3/speech.mp3', rate: 1, onEnded: () => { throw new Error('Your own message must not be kept') } }))
+    const speech = vi.spyOn(g.demo(), 'speech').mockImplementation(async (text, _settings, cache) => await cache!.lookup(text, 1) ?? {
+      url: 'http://t3/speech.mp3', rate: 1,
+      onEnded: words => { void cache!.save(text, 'http://t3/speech.mp3', async () => new Blob(['mp3']), words) },
+    })
     const sent = vi.spyOn(g.demo(), 'sendText')
     await g.open('Release notes')
     await g.press()
@@ -867,6 +870,22 @@ describe('hearing a recording before it is sent', () => {
     await g.tap()
     expect(sent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'd3' }), expect.stringContaining('Ship it on Friday'))
     expect(heard).toHaveBeenCalledOnce()
+  })
+
+  it('plays the kept audio when heard again in the same review, and lets go of it after', async () => {
+    const { g, player } = await recorded()
+    await g.down()
+    expect(player().src).toBe('http://t3/speech.mp3')
+    player().end()
+    await g.wait(400)
+    await g.down()
+    expect(player().src).toMatch(/^blob:/)
+    await g.pick('Discard recording')
+    await g.press()
+    await g.speak()
+    await g.release()
+    await g.down()
+    expect(player().src).toBe('http://t3/speech.mp3')
   })
 
   it('starts again on another swipe, but not on a repeat of the same one', async () => {

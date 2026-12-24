@@ -474,12 +474,14 @@ export class Machine {
     return catalog
   }
 
-  /** Starts reading `text` aloud on this machine; returns the audio stream's URL and its playback rate. */
-  async speech(text: string, settings: ReadAloudSettings): Promise<SpeechAudio> {
+  /**
+   * Starts reading `text` aloud on this machine; returns the audio stream's URL and its playback rate.
+   * Speech played to its end is kept in `cache`, and played from there the next time.
+   */
+  async speech(text: string, settings: ReadAloudSettings, cache = speechCache()): Promise<SpeechAudio> {
     if (!settings.enabled) throw new Error('Read aloud is off. Turn it on in the phone app.')
     const provider = settings.provider
     const choice = chooseSpeech(await this.speechCatalog(provider), settings)
-    const cache = speechCache()
     const key = speechKey({ origin: this.session.origin, provider, model: choice.model, voice: choice.voice, speed: choice.speed, text })
     const kept = await cache.lookup(key, choice.rate)
     if (kept) return kept
@@ -488,7 +490,7 @@ export class Machine {
       url,
       rate: choice.rate,
       timings: after => readTimings(this.net, this.session, token, after),
-      // Played to the end: keep a copy for an hour, so reading it again asks the server for nothing.
+      // Played to the end: keep a copy, so reading it again asks the server for nothing.
       onEnded: (words, seconds) => { void cache.save(key, url, u => this.fetchAudio(u), words, seconds) },
     }
   }

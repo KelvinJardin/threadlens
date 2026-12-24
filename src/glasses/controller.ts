@@ -6,6 +6,7 @@ import type {
 } from '@evenrealities/even_hub_sdk'
 import { holdInput, startSendHold, type SendHold } from '../audio/hold'
 import { speaker } from '../audio/speaker'
+import { MemoryStore, SpeechCache } from '../audio/speechCache'
 import { speechText } from '../t3/readAloud'
 import { followTop, lineMap, offsetAtLine, type LineOf } from './follow'
 import { Recorder } from '../audio/recorder'
@@ -261,7 +262,7 @@ export class GlassesController {
   /** Bumped by every start and stop, so words that arrive after a stop are not read. */
   private hearRun = 0
   /** The words for the recording under review, and how much of it they cover. */
-  private reviewed: { machine: Machine | undefined; bytes: number; words: Promise<string | null> } | null = null
+  private reviewed: { machine: Machine | undefined; bytes: number; words: Promise<string | null>; audio: SpeechCache } | null = null
   /** You ended the recording or listened to it, so a double tap discards it. Not one that a notification or a double tap paused. */
   private finished = false
   private coveredAt = 0
@@ -2303,7 +2304,7 @@ export class GlassesController {
     const pcm = this.recorder.captured()
     if (this.reviewed?.machine === machine && this.reviewed?.bytes === pcm.length) return this.reviewed.words
     const words = this.wordsFor(machine, pcm)
-    this.reviewed = { machine, bytes: pcm.length, words }
+    this.reviewed = { machine, bytes: pcm.length, words, audio: new SpeechCache(new MemoryStore()) }
     return words
   }
 
@@ -2342,8 +2343,10 @@ export class GlassesController {
         })
       } else {
         const said = text ? `You said: ${text}` : 'I heard no words.'
-        // No onEnded: unlike a reply, your own message is not kept on the phone.
-        await speaker.speak('your message', said, async () => ({ ...await machine.speech(said, this.readSettings), onEnded: undefined }))
+        // Its audio is kept only for this review, in memory: it cannot be heard after that, and in the
+        // replies' own cache it would push one of those out.
+        const kept = this.reviewed?.audio
+        await speaker.speak('your message', said, () => machine.speech(said, this.readSettings, kept))
       }
     } catch (error) {
       note(error instanceof Error ? error.message : String(error))
