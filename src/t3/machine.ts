@@ -12,7 +12,7 @@ import { closeRpc, rpc, warmRpc } from './rpc'
 import { parseServerConfig, type ServerConfig } from './serverConfig'
 import { setThreadPinned, respondToRequest, sendTextMessage, sendVoiceMessage, type RequestResponse } from './send'
 import { oneDownload, type OneDownload } from '../audio/oneDownload'
-import { speechCache, speechKey } from '../audio/speechCache'
+import { speechCache, speechKey, type SpeechCache } from '../audio/speechCache'
 import { allTimings, chooseSpeech, readCatalog, readTimings, startSpeech, type SpeechCatalog, type SpeechChoice, type SpokenWord, type SynthesisProvider } from './readAloud'
 import type { SpeechAudio } from '../audio/speaker'
 import type { ReadAloudSettings } from '../settings'
@@ -83,6 +83,14 @@ const INSIGHT_TTL: Record<keyof Insights, number> = { host: 15_000, limits: 60_0
 
 /** How long a kept reply waits to hear whether its voice is still the one in use, before it plays anyway. */
 const VOICE_CHECK_MS = 2000
+/** A speech being made: `play` gives it to a player, from the start, as often as asked. */
+interface Speaking {
+  key: string
+  cache: SpeechCache
+  play: Promise<() => SpeechAudio>
+  stop: () => void
+}
+
 /** How long T3 gets to answer before reading aloud says it cannot be reached. */
 const ANSWER_MS = 10_000
 
@@ -563,35 +571,53 @@ export class Machine {
     if (kept) return kept
     // Asked anew each time: without a connection a request can wait for ever, so this one says if there is one.
     const choice = chooseSpeech(await this.answered(this.speechCatalog(provider, true)), settings)
-    const { url, token } = await this.guard(() => startSpeech(this.net, this.session, provider, text, choice))
-    const { rate } = choice
-    const made = { model: choice.model, voice: choice.voice, rate }
-    const timings = (after: number) => readTimings(this.net, this.session, token, after)
-    const download = oneDownload(url)
-    if (!download) {
-      // This phone only plays the URL itself, so a copy to keep is read again after it has played.
-      const onEnded = (words: SpokenWord[], duration?: number) => {
-        void cache.save(key, async () => { const audio = await this.fetchAudio(url); return audio && { audio, words, duration } }, made)
-      }
-      return { url, rate, timings, onEnded }
+    // The same words again while they are still coming: play what there is, rather than have them made twice.
+    if (this.speaking?.key !== key || this.speaking.cache !== cache) {
+      // T3 makes one voice at a time, so an earlier one still being made would hold this one up.
+      this.speaking?.stop()
+      this.speaking = this.startSpeaking(key, text, provider, choice, cache)
     }
-    // Kept once it has all come, also when the reading was stopped before that. One at a time: the
-    // machine makes the voice, and a reading that waits for an earlier one starts late.
-    this.downloading?.abort()
-    this.downloading = download
-    // First without the word timings: those are another request, which may not be answered any more.
-    void cache.save(key, async () => { const audio = await download.whole; return audio && { audio, words: [] } }, made)
-    void cache.save(key, async () => {
-      const audio = await download.whole
-      if (!audio) return null
-      const timed = await allTimings(timings)
-      return timed.words.length ? { audio, ...timed } : null
-    }, made)
-    return { url: download.url, rate, timings, release: download.release }
+    return (await this.speaking.play)()
   }
 
-  /** The speech still coming in, or the last one that did. */
-  private downloading: OneDownload | null = null
+  /** The speech being made or still coming in. */
+  private speaking: Speaking | null = null
+
+  /** Has T3 make a speech, and keeps it in `cache` once it has all come. */
+  private startSpeaking(key: string, text: string, provider: SynthesisProvider, choice: SpeechChoice, cache: SpeechCache): Speaking {
+    const { rate } = choice
+    const made = { model: choice.model, voice: choice.voice, rate }
+    let stopped = false
+    let download: OneDownload | null = null
+    const forget = () => { if (this.speaking === speaking) this.speaking = null }
+    const start = async () => {
+      const { url, token } = await this.guard(() => startSpeech(this.net, this.session, provider, text, choice))
+      const timings = (after: number) => readTimings(this.net, this.session, token, after)
+      const coming = download = stopped ? null : oneDownload(url)
+      if (!coming) {
+        forget()
+        // This phone only plays the URL itself, so a copy to keep is read again after it has played.
+        const onEnded = (words: SpokenWord[], duration?: number) => {
+          void cache.save(key, async () => { const audio = await this.fetchAudio(url); return audio && { audio, words, duration } }, made)
+        }
+        return () => ({ url, rate, timings, onEnded })
+      }
+      // Kept once it has all come, also when the reading was stopped before that. First without the word
+      // timings: those are another request, which may not be answered any more.
+      void cache.save(key, async () => { const audio = await coming.whole; return audio && { audio, words: [] } }, made).then(forget)
+      void cache.save(key, async () => {
+        const audio = await coming.whole
+        if (!audio) return null
+        const timed = await allTimings(timings)
+        return timed.words.length ? { audio, ...timed } : null
+      }, made)
+      return () => ({ ...coming.play(), rate, timings })
+    }
+    const play = start()
+    const speaking: Speaking = { key, cache, play, stop: () => { stopped = true; download?.abort() } }
+    play.catch(forget)
+    return speaking
+  }
 
   /** `request`, or an error when T3 does not answer it in time. */
   private answered<T>(request: Promise<T>): Promise<T> {

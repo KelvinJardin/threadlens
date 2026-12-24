@@ -2,15 +2,13 @@ const MP3 = 'audio/mpeg'
 /** How long to wait before giving the player more, when its buffer is full. */
 const FULL_RETRY_MS = 5000
 
-/** Audio that plays while it downloads, and is whole in `audio()` once it has. */
+/** Audio that plays while it downloads. Stopping the player leaves the download going. */
 export interface OneDownload {
-  /** For the player. */
-  url: string
   /** All of the audio once it has come, or null when it broke off. */
   whole: Promise<Blob | null>
-  /** Nothing plays it any more: frees the URL. The download goes on, so that `whole` still comes. */
-  release: () => void
-  /** Stops the download too. */
+  /** Plays it from the start, with what has come so far; `release` once that player is done with it. */
+  play: () => { url: string; release: () => void }
+  /** Ends the download. */
   abort: () => void
 }
 
@@ -26,73 +24,71 @@ function bytesOf(text: string): Uint8Array<ArrayBuffer> {
  */
 export function oneDownload(source: string): OneDownload | null {
   if (typeof MediaSource === 'undefined' || !MediaSource.isTypeSupported(MP3)) return null
-  const media = new MediaSource()
-  const url = URL.createObjectURL(media)
   // XMLHttpRequest, not net.fetch: inside the Even app that is a native bridge that may not carry
   // binary bodies. As text in this charset, each character is one byte and can be read as it arrives.
   const xhr = new XMLHttpRequest()
   const parts: Uint8Array<ArrayBuffer>[] = []
+  /** Each player's way to take what is new. */
+  const players = new Set<() => void>()
   let read = 0
-  let given = 0
   let state: 'coming' | 'whole' | 'broken' = 'coming'
-  let released = false
-  let buffer: SourceBuffer | null = null
   let arrived!: (audio: Blob | null) => void
   const whole = new Promise<Blob | null>(resolve => { arrived = resolve })
-  let retry: ReturnType<typeof setTimeout> | undefined
 
-  const feed = () => {
-    clearTimeout(retry)
-    if (released || !buffer || buffer.updating || media.readyState !== 'open') return
-    // A broken stream must fail the player, not end as if it were complete.
-    if (state === 'broken') return media.endOfStream('network')
-    if (given < parts.length) {
-      try {
-        buffer.appendBuffer(parts[given])
-        given++
-      } catch {
-        // Full: what has been played is dropped to make room as it plays on.
-        retry = setTimeout(feed, FULL_RETRY_MS)
-      }
-    } else if (state === 'whole') media.endOfStream()
-  }
+  const feedAll = () => { for (const feed of players) feed() }
   const take = () => {
     if (xhr.status !== 200 || xhr.responseText.length <= read) return
     parts.push(bytesOf(xhr.responseText.slice(read)))
     read = xhr.responseText.length
-    feed()
+    feedAll()
   }
-
-  media.addEventListener('sourceopen', () => {
-    if (buffer || released) return
-    buffer = media.addSourceBuffer(MP3)
-    buffer.addEventListener('updateend', feed)
-    feed()
-  })
+  const finish = (how: 'whole' | 'broken') => {
+    if (state !== 'coming') return
+    state = how
+    arrived(how === 'whole' ? new Blob(parts, { type: MP3 }) : null)
+    feedAll()
+  }
   xhr.open('GET', source)
   xhr.overrideMimeType('text/plain; charset=x-user-defined')
   xhr.onprogress = take
-  xhr.onload = () => {
-    take()
-    state = read ? 'whole' : 'broken'
-    arrived(read ? new Blob(parts, { type: MP3 }) : null)
-    feed()
-  }
-  xhr.onerror = () => { state = 'broken'; arrived(null); feed() }
+  xhr.onload = () => { take(); finish(read ? 'whole' : 'broken') }
+  xhr.onerror = () => finish('broken')
   xhr.send()
 
-  const release = () => {
-    if (released) return
-    released = true
-    clearTimeout(retry)
-    URL.revokeObjectURL(url)
+  const play = () => {
+    const media = new MediaSource()
+    const url = URL.createObjectURL(media)
+    let given = 0
+    let buffer: SourceBuffer | null = null
+    let retry: ReturnType<typeof setTimeout> | undefined
+    const feed = () => {
+      clearTimeout(retry)
+      if (!players.has(feed) || !buffer || buffer.updating || media.readyState !== 'open') return
+      // A broken stream must fail the player, not end as if it were complete.
+      if (state === 'broken') return media.endOfStream('network')
+      if (given < parts.length) {
+        try {
+          buffer.appendBuffer(parts[given])
+          given++
+        } catch {
+          // Full: what has been played is dropped to make room as it plays on.
+          retry = setTimeout(feed, FULL_RETRY_MS)
+        }
+      } else if (state === 'whole') media.endOfStream()
+    }
+    players.add(feed)
+    media.addEventListener('sourceopen', () => {
+      if (buffer || !players.has(feed)) return
+      buffer = media.addSourceBuffer(MP3)
+      buffer.addEventListener('updateend', feed)
+      feed()
+    })
+    const release = () => {
+      if (!players.delete(feed)) return
+      clearTimeout(retry)
+      URL.revokeObjectURL(url)
+    }
+    return { url, release }
   }
-  const abort = () => {
-    release()
-    if (state !== 'coming') return
-    state = 'broken'
-    xhr.abort()
-    arrived(null)
-  }
-  return { url, whole, release, abort }
+  return { whole, play, abort: () => { if (state === 'coming') xhr.abort(); finish('broken') } }
 }
