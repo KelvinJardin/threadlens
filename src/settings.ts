@@ -31,6 +31,8 @@ export interface NewThreadSettings {
   listFields: ListField[]
   /** List threads that are not pinned under a heading for each project. */
   groupByProject: boolean
+  /** Threads grouped in T3 share one row in the list, which opens to show them. */
+  threadGroups: boolean
   /** Pages shown on the glasses, and the one the app opens on. */
   pages: Page[]
   startPage: Page
@@ -137,13 +139,15 @@ export interface AlertSettings {
   failed: boolean
   /** A page made by a thread was rewritten. */
   pageUpdated: boolean
+  /** When the app opens (or comes back), go straight to a question that waits on you. */
+  openOnAsk: boolean
   /** Warn when a usage limit passes this percent. 0 is off. */
   limitPercent: number
 }
 
 export const LIMIT_THRESHOLDS = [0, 70, 80, 90, 95]
 export const BUDGETS = [0, 10, 25, 50, 100, 250, 500]
-export const DEFAULT_ALERTS: AlertSettings = { needsYou: true, finished: true, failed: true, pageUpdated: false, limitPercent: 90 }
+export const DEFAULT_ALERTS: AlertSettings = { needsYou: true, finished: true, failed: true, pageUpdated: false, openOnAsk: false, limitPercent: 90 }
 export const DEFAULT_QUICK_REPLIES = ['Continue', 'Ship it', 'Explain briefly', 'Stop and summarize']
 /** The glasses menu allows 10 items and 32 bytes per label. */
 export const MAX_QUICK_REPLIES = 5
@@ -165,7 +169,7 @@ function normalizeAlerts(raw: unknown): AlertSettings {
   const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   const flag = (key: keyof Omit<AlertSettings, 'limitPercent'>) => (typeof o[key] === 'boolean' ? (o[key] as boolean) : DEFAULT_ALERTS[key])
   return {
-    needsYou: flag('needsYou'), finished: flag('finished'), failed: flag('failed'), pageUpdated: flag('pageUpdated'),
+    needsYou: flag('needsYou'), finished: flag('finished'), failed: flag('failed'), pageUpdated: flag('pageUpdated'), openOnAsk: flag('openOnAsk'),
     limitPercent: LIMIT_THRESHOLDS.includes(o.limitPercent as number) ? (o.limitPercent as number) : DEFAULT_ALERTS.limitPercent,
   }
 }
@@ -295,6 +299,7 @@ export const DEFAULT_SETTINGS: NewThreadSettings = {
   clock: '12h',
   listFields: DEFAULT_LIST_FIELDS,
   groupByProject: false,
+  threadGroups: true,
   pages: PAGES.map(p => p.value),
   startPage: 'pinned',
   threadPages: [],
@@ -334,6 +339,7 @@ export function normalizeSettings(raw: unknown): NewThreadSettings {
     clock: CLOCKS.some(c => c.value === o.clock) ? (o.clock as ClockFormat) : DEFAULT_SETTINGS.clock,
     listFields: normalizeListFields(o.listFields),
     groupByProject: o.groupByProject === true,
+    threadGroups: o.threadGroups !== false,
     // Settings saved before the Scheduled tasks page existed (they have no `alerts` yet) get it switched on.
     ...pagesOf(Array.isArray(o.pages) && o.alerts === undefined && !o.pages.includes('tasks') ? [...o.pages, 'tasks'] : o.pages, o.startPage, normalizeThreadPages(o.threadPages)),
     alerts: normalizeAlerts(o.alerts),

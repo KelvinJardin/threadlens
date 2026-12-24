@@ -26,7 +26,7 @@ import { projectFromWords } from './voiceIntent'
 import {
   age, alignRight, BAR_W, MARK, plainText, chatBar, chatLines, clock, FULL_W, LIST_ROWS, listLayers,
   listHeader, listStart, levelGlyph, markFor, rowsH, rowY, scrollbar, spinner, TEXT_W, THREAD_BODY_ROWS,
-  buildRows, orderThreads, CLOCK_W, formatClock, listDetail, loadedFor, PAGE_SIZE, TITLE_SIDE_W, titleBadge, SEP_KEY, type ListRow,
+  buildRows, orderThreads, CLOCK_W, formatClock, listDetail, loadedFor, PAGE_SIZE, TITLE_SIDE_W, titleBadge, SEP_KEY, groupKey, type GroupEntry, type ListEntry, type ListRow,
   approvalView, choiceLayers, choiceStart, DONE_KEY, questionView, type AnswerView, AGENT_MARK,
 } from './screens'
 import { finishedThreads, freshWarnings, type FinishedHow, overBudget, snapshotOf, summarize, threadAlerts, type Alert, type SnapMap } from './alerts'
@@ -65,10 +65,21 @@ const MENU_PAGE_REFRESH = 11
 const MENU_QUICK = 40
 /** Menu ids for T3's suggested message, used in turn. */
 const MENU_SUGGEST = 60
+/** Opens another thread that waits on you. Each thread offered gets the next id, so a menu left open still opens the one it names. */
+const MENU_OPEN_WAITING = 75
+const WAITING_IDS = 5
 const SUGGEST_IDS = 10
 const nextRow = (text: string) => `next: “${text}” · tap+hold: menu`
 /** How long an alert stays in the header. */
 const ALERT_MS = 8_000
+/** Away from the app this long, then coming back counts as opening it (see jumpToAsk). */
+const AWAY_FOR_JUMP_MS = 30_000
+/** After opening, how long to watch for a thread that waits on you: the list can be a few seconds old. */
+const JUMP_WINDOW_MS = 5_000
+/** A question that opened by itself ignores taps this long: one may have been meant for the screen before. */
+const TAP_GUARD_MS = 800
+/** Extra room in the thread title row for the count of other threads waiting on you. */
+const WAITING_W = 110
 /** Menu ids for switching page: MENU_PAGE + the page's index in PAGES. */
 const MENU_PAGE = 20
 const ROWS_TOTAL = 10
@@ -212,6 +223,16 @@ export class GlassesController {
   private layout = ''
   private sent = new Map<Slot, string>()
   private bright = new Map<Slot, number>()
+  /** Until when the app counts as just opened (see jumpToAsk). It has no end until the threads are known. */
+  private jumpUntil = Infinity
+  /** The threads the menu offered to open, by menu id. */
+  private offeredWaiting: string[] = []
+  private offerCount = 0
+  /** Open the first question or approval of the thread being opened, once it loads. */
+  private autoAnswer = false
+  private ignoreTapsUntil = 0
+  /** When something else took the glasses screen, to tell coming back from a quick menu. */
+  private awayAt = 0
   private allPinned: PinnedThread[] = []
   private allOthers: PinnedThread[] = []
   private current: PinnedThread | null = null
@@ -263,6 +284,8 @@ export class GlassesController {
   private choosing = false
   /** A machine opened from its card: the list shows only its threads. */
   private scope: string | null = null
+  /** The T3 groups opened in the list, by id. */
+  private openGroups = new Set<string>()
   /**
    * The highlighted choice on a page (an account, a task, a thread that needs you). Lists reorder while you
    * look at them or have the menu open, so once drawn it is held by key; moving it lets go of the key.
@@ -367,6 +390,7 @@ export class GlassesController {
     if (this.scope && !state.machines.some(m => m.id === this.scope)) this.scope = null
     this.markFirstSeen()
     this.checkAlerts(state)
+    if (this.jumpToAsk(state)) return
     if (this.screen === 'thread' && this.current) {
       const fresh = this.machineOf(this.current)?.thread(this.current.id)
       if (fresh) this.current = fresh
@@ -400,7 +424,10 @@ export class GlassesController {
   private get pinnedList() { return this.allPinned.filter(this.inScope) }
   private get otherList() { return this.allOthers.filter(this.inScope) }
 
-  private get order() { return orderThreads(this.pinnedList, this.otherList, this.unread, this.fleet.state.settings.groupByProject) }
+  private get order() {
+    const { groupByProject, threadGroups } = this.fleet.state.settings
+    return orderThreads(this.pinnedList, this.otherList, this.unread, { projects: groupByProject, openGroups: threadGroups ? this.openGroups : null })
+  }
   private get threads(): PinnedThread[] { return this.order.threads }
 
   private unread = (thread: PinnedThread) => thread.updatedAt > (this.seen[keyOf(thread)] ?? '')
@@ -600,12 +627,11 @@ export class GlassesController {
   private rows(): ListRow[] {
     const { listFields } = this.fleet.state.settings
     const several = this.fleet.state.machines.length > 1
-    const { threads, headings } = this.order
+    const { entries, headings, projectsFrom } = this.order
     // Under a project's heading, the project beside each title says nothing new.
-    const firstHeading = this.fleet.state.settings.groupByProject ? Math.min(...headings.keys()) : Infinity
-    const headed = new Set(threads.slice(firstHeading))
+    const headed = new Set(entries.slice(projectsFrom))
     const detail = (t: PinnedThread) => listDetail(headed.has(t) ? listFields.filter(f => f !== 'project') : listFields, t, this.machineOf(t)?.glance(t.id), several)
-    return buildRows(threads, this.unread, Date.now(), detail, this.loaded, headings)
+    return buildRows(entries, this.unread, Date.now(), detail, this.loaded, headings)
   }
 
   /** Tells each machine which threads the list is showing, so it can follow what they are doing. */
@@ -623,7 +649,13 @@ export class GlassesController {
 
   private cursor(rows: ListRow[]): number {
     const at = rows.findIndex(r => r.key === this.cursorKey)
-    return at < 0 ? 0 : at
+    if (at >= 0) return at
+    // A thread inside a closed group: its group's row.
+    const group = this.threads.find(t => keyOf(t) === this.cursorKey)?.group
+    if (group) return Math.max(0, rows.findIndex(r => r.key === groupKey(group.id)))
+    // A group that no longer has a row of its own: the thread left from it.
+    const left = this.threads.find(t => t.group && groupKey(t.group.id) === this.cursorKey)
+    return Math.max(0, left ? rows.findIndex(r => r.key === keyOf(left)) : 0)
   }
 
   private renderList() {
@@ -638,8 +670,8 @@ export class GlassesController {
     this.listTop = listStart(rows.length, cursor, this.listTop)
     // Scrolling up to the first thread under a heading brings the heading with it.
     if (this.listTop === cursor && rows[cursor - 1]?.key === SEP_KEY) this.listTop--
-    const { threads, headings } = this.order
-    const bar = scrollbar(threads.length + 1 + headings.size, this.listTop, LIST_ROWS)
+    const { entries, headings } = this.order
+    const bar = scrollbar(entries.length + 1 + headings.size, this.listTop, LIST_ROWS)
     const width = FULL_W - (bar.thumb ? BAR_W + 4 : 0)
     const { dim, bright } = listLayers(rows, cursor, this.listTop, width)
     const machines = this.fleet.state.machines.map(m => ({ label: m.label, connected: m.link === 'live' }))
@@ -648,7 +680,10 @@ export class GlassesController {
     // state borrows the header so it is not lost here.
     const transient = this.recorder.busy || this.sending || this.hold || this.notice ? this.statusRow(false).text : undefined
     const selected = this.threadAt(rows, cursor)
-    const actions = selected && this.machineOf(selected)?.canOperateTasks ? [...listActionItems(), ...this.pinMenu(selected)] : []
+    // A group's row keeps the menu of the threads around it: another menu means redrawing the whole page on
+    // each swipe past the row, which is slow.
+    const near = selected ?? this.groupOnRow(rows[cursor].key)?.threads[0]
+    const actions = near && this.machineOf(near)?.canOperateTasks ? [...listActionItems(), ...this.pinMenu(near)] : []
     const head = this.headerBoxes(left, transient)
     return this.draw(`list:${bar.thumb ? 'bar' : 'nobar'}:${head.key}`, [
       ...head.boxes,
@@ -1123,9 +1158,10 @@ export class GlassesController {
       : this.pageNotice([updated, 'hold: change this page'].filter(Boolean).join('   ·   '))
     const title = meta.title || thread?.title || 'Page'
     const slot: ImageSlot | undefined = image ? { key: image.key, x: FULL_W - BAR_W - 4 - image.w, y: rowY(1), w: image.w, h: image.h, png: image.png } : undefined
-    // The firmware takes 10 items: one for reading (auto-read is in the thread menu and on the phone), one fewer page.
+    // The firmware takes 10 items: one for reading (auto-read is in the thread menu and on the phone), and one for a waiting thread, taking from the page switches.
     const read = this.readMenu().slice(0, 1)
-    return this.drawPage(`tpage:${page}`, title, lines, reading === null ? null : 'reading', status, [...read, ...this.voiceMenu(), ...this.alertMenu(), [MENU_PAGE_REFRESH, 'Update this page'], ...this.pageMenu().slice(0, 6 - read.length), [MENU_NEW_PAGE, 'New page by voice']], slot)
+    const waiting = this.waitingMenu()
+    return this.drawPage(`tpage:${page}`, title, lines, reading === null ? null : 'reading', status, [...read, ...this.voiceMenu(), ...this.alertMenu(), ...waiting, [MENU_PAGE_REFRESH, 'Update this page'], ...this.pageMenu().slice(0, Math.max(0, 6 - read.length - waiting.length)), [MENU_NEW_PAGE, 'New page by voice']], slot)
   }
 
   /** The picture for a page's SVG: drawn once per distinct SVG, shown when ready. */
@@ -1171,7 +1207,7 @@ export class GlassesController {
     this.cursorKey = rows[next].key
     // Reached the last loaded thread: load the next page, so there is always more below.
     const headingsAbove = rows.slice(0, next).filter(r => r.key === SEP_KEY).length
-    this.loaded = loadedFor(this.loaded, next - headingsAbove, this.threads.length)
+    this.loaded = loadedFor(this.loaded, next - headingsAbove, this.order.entries.length)
     void this.renderList()
   }
 
@@ -1179,8 +1215,39 @@ export class GlassesController {
     const rows = this.rows()
     const row = rows[this.cursor(rows)]
     if (row.key === 'new') return void this.newThread()
+    const group = this.groupOnRow(row.key)
+    if (group) return this.toggleGroup(group.id)
     const thread = this.threads.find(t => keyOf(t) === row.key)
     if (thread) void this.open(thread)
+  }
+
+  private groupOnRow(key: string) {
+    return this.order.entries.find((e): e is GroupEntry => 'open' in e && groupKey(e.group.id) === key)?.group
+  }
+
+  /** Opens or closes a group's row, which stays highlighted. */
+  private toggleGroup(id: string) {
+    this.cursorKey = groupKey(id)
+    if (!this.openGroups.delete(id)) {
+      this.openGroups.add(id)
+      // Bring its threads into view: near the bottom of the screen they would open out of sight.
+      const { entries } = this.order
+      const at = entries.findIndex(e => 'open' in e && e.group.id === id)
+      const shown = Math.min((entries[at] as GroupEntry).group.threads.length, LIST_ROWS - 1)
+      this.loaded = loadedFor(this.loaded, at + 1 + shown, entries.length)
+      const rows = this.rows()
+      this.listTop = Math.max(this.listTop, this.cursor(rows) + shown + 1 - LIST_ROWS)
+    }
+    void this.renderList()
+  }
+
+  /** The open group the highlight is on or in. */
+  private groupAtCursor(): string | null {
+    if (this.page !== 'pinned' && !this.scope) return null
+    const rows = this.rows()
+    const { key } = rows[this.cursor(rows)]
+    const inside = (e: ListEntry) => 'open' in e && e.open && (groupKey(e.group.id) === key || e.group.threads.some(t => keyOf(t) === key))
+    return (this.order.entries.find(inside) as GroupEntry | undefined)?.group.id ?? null
   }
 
   /** From one machine's list, the thread starts on that machine. */
@@ -1216,7 +1283,8 @@ export class GlassesController {
     this.renderTimer = undefined
   }
 
-  private async open(thread: PinnedThread) {
+  /** `answer`: also open its first question or approval, once it loads. */
+  private async open(thread: PinnedThread, answer = false) {
     this.closeThreadStream()
     this.closePageStream()
     this.unwatchAll()
@@ -1224,6 +1292,7 @@ export class GlassesController {
     if (!machine) return
     this.current = thread
     this.screen = 'thread'
+    this.autoAnswer = answer
     this.live = emptyLive()
     this.loadProblem = null
     this.scroll = initialScroll()
@@ -1231,6 +1300,15 @@ export class GlassesController {
     this.markSeen(thread)
     this.openThread = machine.openThread(thread.id, live => {
       this.live = live
+      if (this.autoAnswer && this.screen === 'thread' && live.sequence) {
+        this.autoAnswer = false
+        if (live.requests[0] && !this.recorder.busy && !this.hold) {
+          // Ignore taps until the question is on the glasses, then a moment more to read it.
+          this.ignoreTapsUntil = Infinity
+          void Promise.resolve(this.openAnswer(live.requests[0])).finally(() => { this.ignoreTapsUntil = Date.now() + TAP_GUARD_MS })
+          return
+        }
+      }
       if (this.screen === 'answer' && this.answer && !this.sending && !live.requests.some(r => r.requestId === this.answer!.request.requestId)) {
         void this.closeAnswer('Answered somewhere else.')
         return
@@ -1322,16 +1400,19 @@ export class GlassesController {
     const loading = !this.live.sequence && !this.live.messages.length
     const mark = markFor(thread.status, thread.needsInput, false)
     const runMs = thread.runStartedAt ? Date.now() - Date.parse(thread.runStartedAt) : null
-    const badge = alignRight(titleBadge(mark, runMs), TITLE_SIDE_W - 6)
+    // Other threads waiting on you stay counted at the top, beside this thread's own state.
+    const waiting = this.waitingThreads().length
+    const sideW = TITLE_SIDE_W + (waiting ? WAITING_W : 0)
+    const badge = alignRight([waiting ? `${MARK.ask}${waiting} waiting` : '', titleBadge(mark, runMs)].filter(Boolean).join('  '), sideW - 6)
     const time = this.clockBox()
     const edge = FULL_W - time.w
     const multi = this.fleet.state.machines.length > 1
     const title = [thread.title, multi ? thread.machineLabel : ''].filter(Boolean).join(' · ')
     const status = this.statusRow(busy)
     const bar = chatBar(lines.length, rows, this.scroll.fromBottom)
-    return this.draw(`thread:${keyOf(thread)}:${time.w}:${lit ? 'read' : ''}`, [
-      { slot: 'head', x: 0, y: rowY(0), w: edge - TITLE_SIDE_W, h: rowsH(1), text: fitWidth(this.activeAlert()?.text ?? title, edge - TITLE_SIDE_W - 8), brightness: BRIGHT },
-      { slot: 'side', x: edge - TITLE_SIDE_W, y: rowY(0), w: TITLE_SIDE_W, h: rowsH(1), text: badge, brightness: mark === 'run' || mark === 'ask' ? BRIGHT : DIM },
+    return this.draw(`thread:${keyOf(thread)}:${time.w}:${sideW}:${lit ? 'read' : ''}`, [
+      { slot: 'head', x: 0, y: rowY(0), w: edge - sideW, h: rowsH(1), text: fitWidth(this.activeAlert()?.text ?? title, edge - sideW - 8), brightness: BRIGHT },
+      { slot: 'side', x: edge - sideW, y: rowY(0), w: sideW, h: rowsH(1), text: badge, brightness: waiting || mark === 'run' || mark === 'ask' ? BRIGHT : DIM },
       ...time.boxes,
       // Chat sits between the title and the live line, so the newest activity is at the bottom, under the newest message.
       { slot: 'body', x: 0, y: rowY(1), w: TEXT_W, h: rowsH(rows), text: loading ? loadingText(this.loadProblem) : bottomAnchor(lit ? view.lines.map((l, i) => (i === at ? '' : l)) : view.lines, rows) || 'No messages yet.', brightness: lit ? DIM : MID },
@@ -1339,7 +1420,7 @@ export class GlassesController {
       ...this.barBoxes(bar, rowY(1), rowsH(rows)),
       { slot: 'status', x: 0, y: rowY(1 + rows), w: FULL_W, h: rowsH(1), text: fitWidth(status.text, FULL_W - 4), brightness: status.brightness },
     ], fitMenu(
-      [...this.voiceMenu(), ...this.alertMenu(), ...this.undoMenu(), ...(canOperate && busy ? [stopItem()] : []), ...this.readMenu()],
+      [...this.voiceMenu(), ...this.alertMenu(), ...this.undoMenu(), ...(canOperate && busy ? [stopItem()] : []), ...this.waitingMenu(), ...this.readMenu()],
       this.quickMenu(),
       [...(canOperate ? [settleItem()] : []), ...this.pinMenu(thread)],
     ))
@@ -1617,7 +1698,7 @@ export class GlassesController {
     } else {
       const { machineId, threadId } = alert.action.thread
       const thread = this.fleet.machine(machineId)?.thread(threadId)
-      if (thread) void this.open(thread)
+      if (thread) void this.open(thread, true)
     }
     return true
   }
@@ -1626,6 +1707,40 @@ export class GlassesController {
   private alertMenu(): Array<[number, string]> {
     const alert = this.activeAlert()
     return alert?.action ? [[MENU_OPEN_ALERT, alert.action === 'usage' ? 'Open Usage' : `Open: ${alert.text.replace(/^\S+\s/, '')}`]] : []
+  }
+
+  /** Threads waiting on you on any machine, pinned first, apart from the one open now. */
+  private waitingThreads(): PinnedThread[] {
+    const open = this.screen === 'thread' && this.current ? keyOf(this.current) : ''
+    return [...this.allPinned, ...this.allOthers].filter(t => markFor(t.status, t.needsInput, false) === 'ask' && keyOf(t) !== open)
+  }
+
+  /** In a thread or on your own page: a way to the next thread that waits on you. An alert offers its own. */
+  private waitingMenu(): Array<[number, string]> {
+    const next = this.activeAlert()?.action ? undefined : this.waitingThreads()[0]
+    if (!next) return []
+    let slot = this.offeredWaiting.indexOf(keyOf(next))
+    if (slot < 0) {
+      slot = this.offerCount++ % WAITING_IDS
+      this.offeredWaiting[slot] = keyOf(next)
+    }
+    return [[MENU_OPEN_WAITING + slot, `Open: ${next.title}`]]
+  }
+
+  /**
+   * With "Open on what needs me" on: when the app opens, or comes back after a while, go to a thread
+   * that waits on you and open its question. Once per opening, and not after you have touched anything.
+   */
+  private jumpToAsk(state: FleetState): boolean {
+    if (state.phase !== 'ready' || Date.now() > this.jumpUntil) return false
+    if (!state.threads.length && !state.others.length) return false // not loaded yet
+    if (!state.settings.alerts.openOnAsk || (this.screen !== 'list' && this.screen !== 'status') || this.recorder.busy || this.hold) { this.jumpUntil = 0; return false }
+    this.jumpUntil = Math.min(this.jumpUntil, Date.now() + JUMP_WINDOW_MS)
+    const next = this.waitingThreads()[0]
+    if (!next) return false
+    this.jumpUntil = 0
+    void this.open(next, true)
+    return true
   }
 
   /** What T3 suggests you say next, if the status row has room to show all of it: you see what you send. */
@@ -2273,6 +2388,7 @@ export class GlassesController {
       void this.cancelRecording()
       return
     }
+    if (!any(T.FOREGROUND_ENTER_EVENT) && !any(T.FOREGROUND_EXIT_EVENT)) this.jumpUntil = 0
     // The glasses' own menu (tap, then long press).
     if (event.menuItemClickEvent) {
       const item = event.menuItemClickEvent.itemID ?? -1
@@ -2288,6 +2404,8 @@ export class GlassesController {
         if (reply) void this.sendQuick(reply)
       } else if (item >= MENU_SUGGEST && item < MENU_SUGGEST + SUGGEST_IDS) {
         void this.sendSuggestion(item)
+      } else if (this.screen === 'list' && [MENU_SETTLE, MENU_SNOOZE, MENU_PIN].includes(item) && !this.actionThread()) {
+        void this.showNotice('Highlight a thread first.', 3000)
       } else if (item === MENU_SETTLE) {
         const thread = this.actionThread()
         if (thread) void this.settleThread(thread)
@@ -2308,6 +2426,10 @@ export class GlassesController {
         void this.toggleSelectedTask()
       } else if (item === MENU_PAGE_REFRESH) {
         void this.refreshThreadPage()
+      } else if (item >= MENU_OPEN_WAITING && item < MENU_OPEN_WAITING + WAITING_IDS) {
+        const next = this.waitingThreads().find(t => keyOf(t) === this.offeredWaiting[item - MENU_OPEN_WAITING])
+        if (next) void this.open(next, true)
+        else void this.showNotice('That thread is no longer waiting.', 2500)
       } else if (item === MENU_READ_LATEST) {
         void this.readAloud('latest')
       } else if (item === MENU_READ_HERE) {
@@ -2348,10 +2470,17 @@ export class GlassesController {
     }
     // Something else took the screen (a notification, the Even menu): pause, don't lose the recording.
     if (any(T.FOREGROUND_EXIT_EVENT)) {
+      this.awayAt = Date.now()
       void this.pauseRecording()
       return
     }
-    if (any(T.FOREGROUND_ENTER_EVENT)) { void this.fleet.machine(this.current?.machineId ?? this.fleet.defaultMachine?.id)?.poll(); return }
+    if (any(T.FOREGROUND_ENTER_EVENT)) {
+      // Back after a while, not just from a menu or a notification: look again for a question waiting.
+      if (this.awayAt && Date.now() - this.awayAt > AWAY_FOR_JUMP_MS) this.jumpUntil = Date.now() + JUMP_WINDOW_MS
+      this.awayAt = 0
+      if (!this.jumpToAsk(this.fleet.state)) void this.fleet.machine(this.current?.machineId ?? this.fleet.defaultMachine?.id)?.poll()
+      return
+    }
 
     if (any(T.DOUBLE_CLICK_EVENT)) {
       // Double taps while talking are usually dismissing notifications. Pause on the first; while
@@ -2365,6 +2494,7 @@ export class GlassesController {
       else if (this.screen === 'thread') void this.closeThread()
       else if (this.screen === 'compose') { this.screen = 'list'; void this.renderList() }
       else if (this.armed) { this.armed = null; void this.renderList() }
+      else if (this.groupAtCursor() !== null) this.toggleGroup(this.groupAtCursor()!)
       else if (this.scope) { this.scope = null; this.unwatchAll(); void this.renderList() }
       else if (this.choosing) { this.choosing = false; void this.renderList() }
       else if (this.page === 'usage' && this.usageDriver) { this.usageDriver = null; this.pageCursor = 0; this.pageTop = 0; void this.renderList() }
@@ -2409,7 +2539,7 @@ export class GlassesController {
       else if (this.screen === 'list' && this.page === 'tasks') void this.tapTasks()
       else if (this.screen === 'list' && this.page && isThreadPage(this.page)) { this.pageTop = 0; void this.renderList() }
       else if (this.screen === 'list') this.openCursor()
-      else if (this.screen === 'answer') { if (!this.sending) void this.chooseAnswer() }
+      else if (this.screen === 'answer') { if (!this.sending && Date.now() >= this.ignoreTapsUntil) void this.chooseAnswer() }
       else if (this.screen === 'compose') {
         if (this.fleet.state.machines.length < 2 || this.recorder.busy || this.sending) return
         this.composeField = this.composeField === 'machine' ? 'project' : 'machine'

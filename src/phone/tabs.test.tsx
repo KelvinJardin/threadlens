@@ -236,7 +236,8 @@ describe('Display', () => {
     await choose('Clock', /24/)
     fireEvent.click(screen.getByRole('switch', { name: 'Show per-model limits' }))
     fireEvent.click(screen.getByRole('switch', { name: 'Group by project' }))
-    await saved(() => expect(fleet.state.settings).toMatchObject({ density: 'compact', scrollBy: 'page', clock: '24h', perModelLimits: false, groupByProject: true }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Show T3 groups' }))
+    await saved(() => expect(fleet.state.settings).toMatchObject({ density: 'compact', scrollBy: 'page', clock: '24h', perModelLimits: false, groupByProject: true, threadGroups: false }))
   })
 
   it('shows the widget key only in builds that contain the widget', async () => {
@@ -249,6 +250,14 @@ describe('Display', () => {
     await openTab('Display')
     fireEvent.change(screen.getByLabelText('Widget key'), { target: { value: ' secret ' } })
     await waitFor(async () => expect(await fleet.widgetKey()).toBe('secret'), { timeout: 2_000 })
+  })
+})
+
+describe('Alerts', () => {
+  it('saves whether to open on what needs you', async () => {
+    await openTab('Alerts')
+    fireEvent.click(screen.getByRole('switch', { name: 'Open on what needs me' }))
+    await saved(() => expect(fleet.state.settings.alerts.openOnAsk).toBe(true))
   })
 })
 
