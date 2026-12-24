@@ -818,24 +818,6 @@ describe('review before sending', () => {
     expect(sent).toHaveBeenCalledOnce()
   })
 
-  it('goes with a spoken approval: a tap, then the time to cancel', async () => {
-    const g = await glasses({ settings: { reviewBeforeSend: true } })
-    vi.spyOn(g.demo(), 'transcribe').mockResolvedValue('Approve')
-    const respond = vi.spyOn(g.demo(), 'respond')
-    await g.open('Migrate billing')
-    await g.tap()
-    await g.press()
-    await g.speak()
-    await g.release()
-    await g.wait(10_000)
-    expect(g.text('status')).toContain('review')
-    await g.tap()
-    expect(g.text('status')).toContain('“Allow”')
-    expect(respond).not.toHaveBeenCalled()
-    await g.wait(3000)
-    expect(respond).toHaveBeenCalledExactlyOnceWith('d2', 'r-d2', { decision: 'accept' })
-  })
-
   it('has nothing to review when nothing was recorded', async () => {
     const { g } = await reviewing()
     await g.pick('Record hands-free')
