@@ -116,7 +116,10 @@ export class DemoMachine extends Machine {
       }],
     })
     add({
-      shell: thread('d3', 'Release notes for 2.4', 'completed', 'web', 25 * MIN, { latestRunId: 'run-d3' }),
+      shell: thread('d3', 'Release notes for 2.4', 'completed', 'web', 25 * MIN, {
+        latestRunId: 'run-d3',
+        pullRequests: [{ number: 128, source: 'created', snapshot: { state: 'open', checksState: 'passing', reviewDecision: 'approved', mergeability: 'mergeable' } }],
+      }),
       messages: [
         message('user', 'Draft release notes for 2.4 from the merged PRs.', 40 * MIN),
         message('assistant', 'Done. Highlights: search is 3x faster, drafts work offline, and the new share sheet. Full notes are in RELEASE.md.', 25 * MIN),

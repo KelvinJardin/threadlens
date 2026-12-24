@@ -117,6 +117,16 @@ describe('getting around', () => {
     expect(g.fetch).not.toHaveBeenCalled()
   })
 
+  it('shows the pull request at the end of the live line, but not over a voice message', async () => {
+    const g = await glasses()
+    await g.open('Release notes')
+    expect(g.text('status')).toMatch(/commit this.*● #128$/)
+    await g.press()
+    expect(g.text('status')).toContain('REC')
+    expect(g.text('status')).not.toContain('#128')
+    await g.doubleTap()
+  })
+
   it('opens a thread, reads back, returns to the newest message and goes home', async () => {
     const g = await glasses()
     await g.open('Fix flaky checkout')

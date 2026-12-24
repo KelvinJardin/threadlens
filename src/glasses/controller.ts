@@ -34,6 +34,7 @@ import { finishedThreads, freshWarnings, type FinishedHow, overBudget, snapshotO
 import { accountKey, approvalDecisions, askKey, money, pageDots, pageWindow, taskKey, taskLines, todaySpend, usageAccounts, usageLines, type PageLine, type PageMachine } from './pages'
 import { extractSvg, hashText, renderSvgPng, type RenderedImage } from './svgImage'
 import { contentChanged, initialScroll, jumpToBottom, scrollNewer, scrollOlder, swipeStep, visible, type ScrollState } from './scroll'
+import { pullRequestLabel } from './pullRequests'
 import { speed } from './speed'
 import { swipes } from './swipes'
 import { ALL, asks, CARD_ROWS, cardDots, cardIds, cardLines, NEEDS, sideLines, spread } from './cards'
@@ -1376,6 +1377,16 @@ export class GlassesController {
     return { text: 'hold to talk   ·   tap+hold: hands-free', brightness: DIM }
   }
 
+  /** The live line with the thread's pull request at its right end, unless the line is about your voice message or a notice. */
+  private withPullRequest(text: string): string {
+    const taken = this.recorder.busy || this.sending || this.hold || this.notice
+    const shell = this.current && this.machineOf(this.current)?.shell.threads.get(this.current.id)
+    const pr = taken ? '' : pullRequestLabel(shell?.pullRequests)
+    if (!pr) return fitWidth(text, FULL_W - 4)
+    const left = fitWidth(text, FULL_W - textWidth(pr) - 16)
+    return left + alignRight(pr, FULL_W - 4 - textWidth(left))
+  }
+
   /** Chat lines, naming the sending thread for agent-to-agent messages. */
   private chat(spans?: Spans) {
     const machine = this.current && this.machineOf(this.current)
@@ -1425,7 +1436,7 @@ export class GlassesController {
       { slot: 'body', x: 0, y: rowY(1), w: TEXT_W, h: rowsH(rows), text: loading ? 'Loading…' : bottomAnchor(lit ? view.lines.map((l, i) => (i === at ? '' : l)) : view.lines, rows) || 'No messages yet.', brightness: lit ? DIM : MID },
       ...(lit ? [{ slot: 'selected' as const, x: 0, y: rowY(1), w: TEXT_W, h: rowsH(rows), text: bottomAnchor(view.lines.map((l, i) => (i === at ? l : '')), rows), brightness: BRIGHT }] : []),
       ...this.barBoxes(bar, rowY(1), rowsH(rows)),
-      { slot: 'status', x: 0, y: rowY(1 + rows), w: FULL_W, h: rowsH(1), text: fitWidth(status.text, FULL_W - 4), brightness: status.brightness },
+      { slot: 'status', x: 0, y: rowY(1 + rows), w: FULL_W, h: rowsH(1), text: this.withPullRequest(status.text), brightness: status.brightness },
     ], fitMenu(
       [...this.voiceMenu(), ...this.alertMenu(), ...this.undoMenu(), ...(canOperate && busy ? [stopItem()] : []), ...this.waitingMenu(), ...this.readMenu()],
       this.quickMenu(),

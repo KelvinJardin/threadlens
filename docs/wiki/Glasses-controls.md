@@ -33,6 +33,22 @@ On the phone, turn on **Display → Group by project**. Threads that need you co
 
 Threads you grouped in T3 share one row. Tap it to show its threads; double tap inside the group to close it. Highlight the group’s row and choose **Settle** or **Snooze until tomorrow** to do it to the whole group. To list every thread on its own, turn off **Display → Show T3 groups** on the phone.
 
+## See a thread’s pull request
+
+When T3 links a pull request to the open thread, its number shows at the bottom right with a symbol:
+
+| Symbol | Meaning |
+| --- | --- |
+| ■ | A check failed |
+| ★ | Changes were requested, or it has a conflict |
+| ▶ | Checks are running |
+| ☆ | Open, and a draft or not reviewed yet |
+| ● | Ready to merge |
+| ○ | Merged |
+| □ | Closed |
+
+With several pull requests, the one that needs attention first is shown. **+2** means two more are open. The line makes room for your voice message while you record and send.
+
 ## Send T3’s suggestion
 
 In T3, turn on **Settings → Labs → Suggest next prompt**, then reopen Thread Lens. When a thread finishes, the suggestion shows at the bottom. Tap, then hold, and choose **Send: …**.
