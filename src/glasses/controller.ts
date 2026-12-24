@@ -1140,8 +1140,9 @@ export class GlassesController {
       if (this.autoAnswer && this.screen === 'thread' && live.sequence) {
         this.autoAnswer = false
         if (live.requests[0] && !this.recorder.busy && !this.hold) {
-          this.ignoreTapsUntil = Date.now() + TAP_GUARD_MS
-          void this.openAnswer(live.requests[0])
+          // Ignore taps until the question is on the glasses, then a moment more to read it.
+          this.ignoreTapsUntil = Infinity
+          void Promise.resolve(this.openAnswer(live.requests[0])).finally(() => { this.ignoreTapsUntil = Date.now() + TAP_GUARD_MS })
           return
         }
       }
