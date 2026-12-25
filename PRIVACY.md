@@ -25,6 +25,10 @@ This is off until you turn it on. When a reply is read, its text goes to your pa
 
 If you also review voice messages before sending, a swipe reads your own message back the same way. The recording is transcribed on your T3 server at that moment, before you decide to send it, and the words go to the voice you chose. The spoken version the T3 voice makes of your message is kept in memory while you review it, so hearing it again does not make it again. It is never saved on the phone, and is dropped once you send or discard the message.
 
+## Dashboard widget and glasses pop-ups
+
+Only builds you make yourself with your own widget bridge have these. The Even Realities app on your phone polls your bridge directly for the widget and for pop-ups about once a minute, and delivers pop-ups to the glasses over Bluetooth — pop-up text does not pass through Even's servers. Each widget request sends the widget key, your pop-up choices, daily budget and time zone, and an ID that Even assigns to your phone. Your bridge stores that ID with your choices and the IDs of the pop-ups it already showed, so it knows where a pop-up may go and does not repeat one. When a run finishes or fails, the bridge reads that thread's latest reply, for the summary. A pop-up carries the thread's name, and a short summary of its question or reply if you ask for one.
+
 ## Stored on your phone
 
 - Each paired address, its session ID when available, and its access token (issued by your server when you pair, revocable there at any time with `t3 auth session revoke`).

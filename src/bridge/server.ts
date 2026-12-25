@@ -8,12 +8,18 @@
  *   T3_MACHINES   JSON list: [{"label":"desk","origin":"http://127.0.0.1:3773","token":"..."}]
  *                 or, for one machine, T3_ORIGIN, T3_TOKEN and T3_LABEL (default "T3")
  *   PORT, HOST    where to listen (default 127.0.0.1:8790)
+ *   BRIDGE_PATH   secret URL prefix (e.g. /<random>), strongly recommended with pop-ups; when set, the bridge
+ *                 answers only under it, and without it the bridge warns at start
+ *   NOTIFY_STATE  file for the phones allowed glasses notifications
+ *                 (default ~/.local/state/thread-lens-bridge/notify.json)
  *
  * Tokens: `t3 auth session issue --scope orchestration:read --scope diagnostics:read --ttl 365d --token-only`
  * (diagnostics:read adds today's spend; without it the spend line is left out).
  */
 import { timingSafeEqual } from 'node:crypto'
-import { createServer } from 'node:http'
+import { createServer, type IncomingMessage } from 'node:http'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import type { PageMachine } from '../glasses/pages'
 import { requestSummary } from '../glasses/pages'
 import type { Net } from '../net'
@@ -22,6 +28,7 @@ import { fetchShell, fetchThread } from '../t3/http'
 import { DIAGNOSTICS_SCOPE, emptyInsights, hasScope, readLimits, readUsage, type Insights } from '../t3/insights'
 import { isOtherThread, pinnedThreads, toPinned } from '../t3/pinned'
 import type { Session } from '../t3/session'
+import { Notifier, parsePrefs } from './notify'
 import { needsYou, widgetData, type SummaryThread } from './summary'
 import type { WidgetData } from './widget'
 
@@ -127,6 +134,12 @@ class Watched {
 
   waitingOn(threadId: string) { return this.waiting.get(threadId)?.text ?? '' }
 
+  /** The newest reply in a thread, for a notification's summary. */
+  async latestReply(threadId: string): Promise<string> {
+    const live = fromSnapshot(await fetchThread(net, this.session, threadId) as never)
+    return [...live.messages].reverse().find(m => m.role === 'assistant' && m.text.trim())?.text ?? ''
+  }
+
   page(): PageMachine { return { id: this.id, label: this.config.label, online: this.online, insights: this.insights } }
 }
 
@@ -136,21 +149,45 @@ function keyMatches(given: string, expected: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b)
 }
 
-function main() {
+const RECIPIENT = 'x-evenhub-recipient-id'
+const recipientOf = (req: IncomingMessage) => String(req.headers[RECIPIENT] ?? '').trim()
+
+function normalizePrefix(raw: string): string {
+  const trimmed = raw.trim().replace(/^\/+|\/+$/g, '')
+  return trimmed ? `/${trimmed}` : ''
+}
+
+/** The small JSON body of a notify POST ({"receivedIds": [...]}); anything else reads as empty, and null means too big. */
+function readBody(req: IncomingMessage): Promise<{ receivedIds?: unknown } | null> {
+  return new Promise(resolve => {
+    const chunks: Buffer[] = []
+    let size = 0
+    req.on('data', (chunk: Buffer) => {
+      size += chunk.length
+      if (size > 64_000) resolve(null) // the rest is read and dropped
+      else chunks.push(chunk)
+    })
+    req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')) ?? {}) } catch { resolve({}) } })
+    req.on('error', () => resolve({}))
+  })
+}
+
+/** Starts reading the machines and answering the phone. Closing the server stops both. */
+export function main() {
   const key = process.env.WIDGET_KEY ?? ''
   if (key.length < 16) throw new Error('Set WIDGET_KEY to a random secret of 16 characters or more.')
   const machines = machineConfigs().map(c => new Watched(c))
   if (!machines.length) throw new Error('Set T3_MACHINES, or T3_ORIGIN and T3_TOKEN.')
 
+  const notifier = new Notifier(process.env.NOTIFY_STATE || join(homedir(), '.local/state/thread-lens-bridge/notify.json'))
   let data: WidgetData | null = null
   const build = () => {
     const byId = new Map(machines.map(m => [m.id, m]))
-    data = widgetData({
-      threads: machines.flatMap(m => m.threads),
-      machines: machines.map(m => m.page()),
-      waitingOn: t => byId.get(t.machineId)?.waitingOn(t.id) ?? '',
-      now: Date.now(),
-    })
+    const threads = machines.flatMap(m => m.threads)
+    const waitingOn = (t: SummaryThread) => byId.get(t.machineId)?.waitingOn(t.id) ?? ''
+    const pages = machines.map(m => m.page())
+    notifier.update(threads, waitingOn, pages)
+    data = widgetData({ threads, machines: pages, waitingOn, now: Date.now() })
   }
   let refreshing = false
   const refresh = async () => {
@@ -159,6 +196,11 @@ function main() {
     try {
       await Promise.all(machines.map(m => m.refresh()))
       build()
+      // Runs that just ended: read their reply, for phones that want a summary in the pop-up.
+      const byId = new Map(machines.map(m => [m.id, m]))
+      await Promise.all(notifier.needSummary().map(async e => {
+        try { notifier.setSummary(e.id, (await byId.get(e.machineId)?.latestReply(e.threadId)) || ' ') } catch { /* next refresh */ }
+      }))
     } catch (error) {
       console.error(`refresh: ${error instanceof Error ? error.message : error}`)
     } finally {
@@ -166,29 +208,69 @@ function main() {
     }
   }
   void refresh()
-  setInterval(() => void refresh(), SHELL_EVERY_MS)
+  const timer = setInterval(() => void refresh(), SHELL_EVERY_MS)
 
   const port = Number(process.env.PORT ?? 8790)
   const host = process.env.HOST ?? '127.0.0.1'
-  createServer((req, res) => {
+  const prefix = normalizePrefix(process.env.BRIDGE_PATH ?? '')
+  // Optional, but without it /notify answers to a phone's Even ID alone: say so where the bridge starts.
+  if (prefix.length < 17) {
+    console.warn(`Warning: ${prefix ? 'BRIDGE_PATH is short' : 'BRIDGE_PATH is not set'}. Glasses pop-ups (/notify) carry no WIDGET_KEY, so anyone who can reach this bridge and knows your phone's Even ID can read them. Set BRIDGE_PATH to a random path (openssl rand -hex 16) and add it to VITE_WIDGET_ENDPOINT. See tools/bridge/bridge.env.example.`)
+  }
+  const server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://bridge')
     const send = (status: number, body: unknown) => {
       res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
       res.end(JSON.stringify(body))
     }
+    let path = url.pathname
+    if (prefix) {
+      const expected = `${prefix}/`
+      if (path.length <= expected.length || !keyMatches(path.slice(0, expected.length), expected)) {
+        return send(404, { error: 'not found' })
+      }
+      path = path.slice(prefix.length)
+    }
+    // Glasses notifications: the Even app polls with its recipient id, which a keyed widget request vouched for.
+    if (path === '/notify') {
+      if (req.method !== 'POST') return send(405, { error: 'method not allowed' })
+      void readBody(req).then(body => {
+        if (!body) return send(413, { error: 'too large' })
+        const recipient = recipientOf(req)
+        const notification = notifier.poll(recipient, body.receivedIds)
+        const accepted = Array.isArray(body.receivedIds) ? body.receivedIds.length : 0
+        if (notification || accepted) console.log(`notify: phone ${recipient.slice(0, 6)} accepted ${accepted}, sent ${notification?.id ?? 'nothing'}`)
+        // The Even app wants `available: true` on a notice; null means nothing to show.
+        send(200, { notification: notification ? { available: true, ...notification } : null })
+      })
+      return
+    }
     if (req.method !== 'GET') return send(405, { error: 'method not allowed' })
     const authorized = keyMatches(url.searchParams.get('key') ?? '', key)
     // Without the key, /health says only that the bridge is up; machine names stay private.
-    if (url.pathname === '/health') return send(200, authorized ? { ok: true, machines: machines.map(m => ({ label: m.config.label, online: m.online })) } : { ok: true })
-    if (url.pathname !== '/widget') return send(404, { error: 'not found' })
+    if (path === '/health') return send(200, authorized ? { ok: true, machines: machines.map(m => ({ label: m.config.label, online: m.online })), notifyPhones: notifier.boundCount } : { ok: true })
+    // GET /notify-test?key=...&delay=30 queues a test pop-up for every bound phone.
+    if (path === '/notify-test') {
+      if (!authorized) return send(401, { error: 'bad key' })
+      const delay = Math.min(600, Math.max(0, Number(url.searchParams.get('delay') ?? 0) || 0))
+      const at = Date.now() + delay * 1000
+      // ?all=1 queues one of each kind (question, finished, failed, limit, spend).
+      const queued = url.searchParams.get('all') ? notifier.testAll(at) : [notifier.test(at).id]
+      return send(200, { queued, phones: notifier.boundCount })
+    }
+    if (path !== '/widget') return send(404, { error: 'not found' })
     if (!authorized) return send(401, { error: 'bad key' })
+    if (recipientOf(req) && !notifier.knows(recipientOf(req))) console.log(`notify: linked phone ${recipientOf(req).slice(0, 6)}`)
+    notifier.bind(recipientOf(req), parsePrefs(url.searchParams.get('prefs')))
     try {
       build() // timers ("running 3:12") move on between refreshes
     } catch (error) {
       console.error(`build: ${error instanceof Error ? error.message : error}`)
     }
     send(200, data)
-  }).listen(port, host, () => console.log(`Thread Lens widget bridge on http://${host}:${port}`))
+  })
+  server.on('close', () => clearInterval(timer))
+  return server.listen(port, host, () => console.log(`Thread Lens widget bridge on http://${host}:${port}`))
 }
 
 if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split('/').pop()!)) main()
