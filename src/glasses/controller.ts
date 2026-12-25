@@ -1415,7 +1415,7 @@ export class GlassesController {
       const at = `□ ${clock(this.recorder.elapsedMs)}   `
       if (this.hearNote) return { text: clipWidth(at + this.hearNote, FULL_W), brightness: BRIGHT }
       if (this.queueOffered) return { text: `${at}tap: send · down: hear · up: queue`, brightness: BRIGHT }
-      return { text: `${at}tap: send · swipe: hear · ${this.finished ? '2x: discard' : 'hold: continue'}`, brightness: BRIGHT }
+      return { text: `${at}tap: send · down: hear · ${this.finished ? '2x: discard' : 'hold: continue'}`, brightness: BRIGHT }
     }
     if (this.recorder.paused) {
       const how = this.queueOffered
@@ -2739,9 +2739,12 @@ export class GlassesController {
     if (this.recorder.paused) {
       if (any(T.CLICK_EVENT)) { void this.stopAndSend(); return }
       if (way === 'up' && this.queueOffered) { if (!repeat) void this.stopAndSend(true); return }
-      if (way && this.canHear) { if (!repeat) void this.hearRecording(); return }
+      if (way === 'down' && this.canHear && (this.screen !== 'thread' || this.scroll.following)) {
+        if (!repeat) void this.hearRecording()
+        return
+      }
       // In review, a swipe never discards: in a thread (or on a page) it scrolls so you can read back while you think.
-      if (this.finished) {
+      if (this.finished || this.canHear) {
         if (!way || (this.screen !== 'thread' && !(this.screen === 'list' && this.page && isThreadPage(this.page)))) return
       } else {
         if (way) void this.cancelRecording('Recording discarded.')

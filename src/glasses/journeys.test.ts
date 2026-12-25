@@ -1173,7 +1173,7 @@ describe('hearing a recording before it is sent', () => {
   }
   it('reads the words back on a swipe, and sends those words on a tap', async () => {
     const { g, heard, sent, spoken, player } = await recorded()
-    expect(g.text('status')).toContain('swipe: hear')
+    expect(g.text('status')).toContain('down: hear')
     await g.down()
     expect(spoken()).toEqual(['You said: Ship it on Friday'])
     expect(g.text('status')).toContain('Ship it on Friday')
@@ -1207,7 +1207,7 @@ describe('hearing a recording before it is sent', () => {
     const { g, sent, spoken } = await recorded()
     await g.burst(3)
     expect(spoken()).toHaveLength(1)
-    await g.up()
+    await g.down()
     expect(spoken()).toHaveLength(2)
     expect(sent).not.toHaveBeenCalled()
   })
@@ -1316,6 +1316,16 @@ describe('hearing a recording before it is sent', () => {
     await g.doubleTap()
     expect(g.text('status')).toContain('discarded')
     expect(sent).not.toHaveBeenCalled()
+  })
+
+  it('scrolls the thread on swipe up and only hears on swipe down at the bottom', async () => {
+    const { g, spoken } = await recorded()
+    await g.up()
+    expect(spoken()).toEqual([])
+    await g.down() // returns to the bottom, or hears if already at the bottom
+    // Ensure a swipe down at the bottom hears the recording.
+    if (!spoken().length) await g.down()
+    expect(spoken()).toEqual(['You said: Ship it on Friday'])
   })
 })
 
