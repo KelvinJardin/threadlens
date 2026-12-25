@@ -1078,20 +1078,20 @@ describe('queueing a message behind the running turn', () => {
 
   it('queues on a swipe up while the agent works', async () => {
     const { g, sent } = await reviewing()
-    expect(g.text('status')).toMatch(/tap: send · down: discard · up: queue$/)
+    expect(g.text('status')).toMatch(/tap: send · 2x: discard · up: queue$/)
     await g.up()
     expect(sent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'd1' }), words, true)
     expect(g.text('status')).toContain('queued: Then update the docs')
   })
 
-  it('still sends into the running turn on a tap, and discards on a swipe down', async () => {
+  it('still sends into the running turn on a tap, and discards on a double tap', async () => {
     const { g, sent } = await reviewing()
     await g.tap()
     expect(sent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'd1' }), words)
     await g.press()
     await g.speak()
     await g.release()
-    await g.down()
+    await g.doubleTap()
     expect(g.text('status')).toContain('discarded')
     expect(sent).toHaveBeenCalledOnce()
   })
@@ -1127,9 +1127,11 @@ describe('queueing a message behind the running turn', () => {
 
   it('offers no queue when the agent is idle', async () => {
     const { g, sent } = await reviewing({ title: 'Release notes' })
-    expect(g.text('status')).toContain('swipe: discard')
+    expect(g.text('status')).toContain('2x: discard')
     expect(g.menu()).not.toContain('Queue recording')
     await g.up()
+    expect(g.text('status')).toContain('review')
+    await g.doubleTap()
     expect(g.text('status')).toContain('discarded')
     expect(sent).not.toHaveBeenCalled()
   })
@@ -1306,10 +1308,12 @@ describe('hearing a recording before it is sent', () => {
     expect(g.text('status')).toContain('Download a voice model.')
   })
 
-  it('needs reading aloud to be on; without it a swipe discards', async () => {
+  it('needs reading aloud to be on; without it a swipe does not hear and a double tap discards', async () => {
     const { g, sent } = await recorded({ settings: { readAloud: DEFAULT_SETTINGS.readAloud } })
     expect(g.text('status')).not.toContain('hear')
     await g.down()
+    expect(g.text('status')).toContain('review')
+    await g.doubleTap()
     expect(g.text('status')).toContain('discarded')
     expect(sent).not.toHaveBeenCalled()
   })
