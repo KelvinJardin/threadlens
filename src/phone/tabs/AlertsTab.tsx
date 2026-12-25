@@ -13,6 +13,7 @@ export function AlertsTab({ fleet, state }: { fleet: Fleet; state: FleetState })
         <ToggleRow label="A thread finishes" checked={a.finished} onChange={finished => set({ finished })} />
         <ToggleRow label="A thread fails" checked={a.failed} onChange={failed => set({ failed })} />
         <ToggleRow label="One of my pages is rewritten" checked={a.pageUpdated} onChange={pageUpdated => set({ pageUpdated })} />
+        <ToggleRow label="Open on what needs me" hint="When the app opens on the glasses, go straight to a question or approval that waits on you." checked={a.openOnAsk} onChange={openOnAsk => set({ openOnAsk })} />
       </Section>
       <Section label="Limits and spend" note="Accounts behind a proxy count together, so the warning waits until nearly all are used. Otherwise each machine’s account is judged by itself.">
         <Row label="Warn when a limit passes">

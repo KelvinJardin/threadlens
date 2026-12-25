@@ -5,7 +5,7 @@ import { pcm16ToWav } from '../audio/wav'
 import { DEFAULT_SETTINGS } from '../settings'
 import type { ThreadLive } from './activity'
 import { diagnose } from './diagnose'
-import { Machine } from './machine'
+import { Machine, THREAD_RETRY_MS } from './machine'
 import { VOICE_ANSWER } from './send'
 
 const SHELL = 'orchestration.subscribeShell'
@@ -91,6 +91,23 @@ describe('live thread list', () => {
   })
 })
 
+describe('voices', () => {
+  it('names the machine when it does not answer', async () => {
+    const { machine } = setup()
+    vi.spyOn(machine, 'speechCatalog').mockReturnValue(new Promise(() => {}))
+    const asked = machine.voices('local')
+    const failed = expect(asked).rejects.toThrow('Box did not answer. Reading aloud needs T3 0.1.15 or later, and the machine on.')
+    await settle(10_000)
+    await failed
+  })
+
+  it('passes on what the server says', async () => {
+    const { machine } = setup()
+    vi.spyOn(machine, 'speechCatalog').mockRejectedValue(new Error('Unlock the API key vault on the T3 machine.'))
+    await expect(machine.voices('local')).rejects.toThrow('Unlock the API key vault')
+  })
+})
+
 describe('an open thread', () => {
   it('loads, streams from where the snapshot ended, and stops when closed', async () => {
     const { server, machine } = setup()
@@ -128,6 +145,35 @@ describe('an open thread', () => {
     machine.openThread('gone', () => {})
     await settle()
     expect(machine.error).toBe('T3 server returned 404.')
+  })
+
+  it('tries a failed first load again until it works, then streams', async () => {
+    const { server, machine } = setup()
+    const problems: Array<string | null> = []
+    let live: ThreadLive | undefined
+    const open = machine.openThread('a', next => { live = next }, problem => problems.push(problem))
+    await settle()
+    expect(problems).toEqual(['T3 server returned 404.'])
+    expect(live).toBeUndefined()
+    await settle(THREAD_RETRY_MS[0])
+    expect(problems).toEqual(['T3 server returned 404.', 'T3 server returned 404.'])
+    server.bodies.a = body([say('1', 'Here now')])
+    await settle(THREAD_RETRY_MS[1])
+    expect(live?.messages.map(m => m.text)).toEqual(['Here now'])
+    expect(problems.at(-1)).toBeNull()
+    expect(server.calls.find(c => c.tag === THREAD)?.payload).toEqual({ threadId: 'a', afterSequence: 5 })
+    open.close()
+  })
+
+  it('stops trying once the thread is closed', async () => {
+    const { server, machine } = setup()
+    const open = machine.openThread('gone', () => {})
+    await settle()
+    open.close()
+    const tries = () => server.fetch.mock.calls.filter(c => String(c[0]).includes('/threads/gone/')).length
+    const before = tries()
+    await settle(60_000)
+    expect(tries()).toBe(before)
   })
 
   it('follows visible threads for the list and lets go of hidden ones', async () => {
@@ -479,6 +525,24 @@ describe('reading aloud', () => {
     expect(order).toEqual(['make', 'download', 'abort', 'make', 'download'])
     create.mockRestore()
     vi.unstubAllGlobals()
+  })
+
+  it('a download that stalls is not joined for ever: asked again later, T3 makes it anew', async () => {
+    const { machine, requests } = speaking()
+    vi.stubGlobal('MediaSource', class extends EventTarget { static isTypeSupported() { return true } })
+    // Answers, then never sends another byte.
+    vi.stubGlobal('XMLHttpRequest', class { status = 200; responseText = ''; open() {} overrideMimeType() {} send() {} abort() {} })
+    const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:live')
+    const made = () => requests.filter(r => r.path === '/local/stream').length
+    try {
+      ;(await machine.speech('Stalled', on)).release!()
+      await settle(5 * 60_000)
+      ;(await machine.speech('Stalled', on)).release!()
+      expect(made()).toBe(2)
+    } finally {
+      create.mockRestore()
+      vi.unstubAllGlobals()
+    }
   })
 
   it('says so when T3 does not answer and nothing is kept', async () => {

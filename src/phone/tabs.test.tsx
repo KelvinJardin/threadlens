@@ -7,7 +7,7 @@ import { speaker } from '../audio/speaker'
 import { speechCache } from '../audio/speechCache'
 import { Fleet } from '../fleet'
 import type { Net } from '../net'
-import { DEFAULT_SETTINGS } from '../settings'
+import { DEFAULT_SETTINGS, newThreadFor, readAloudFor } from '../settings'
 import { App } from './App'
 
 function memoryStore(): ConstructorParameters<typeof Fleet>[1] {
@@ -81,12 +81,10 @@ describe('Voice', () => {
     await saved(() => expect(fleet.state.settings).toMatchObject({ voiceNote: 'Be brief', voicePrompt: 'Use whisper' }))
   })
 
-  it('sets what new threads start with, from what the machine offers', async () => {
+  it('leaves new-thread defaults to the Machines tab', async () => {
     await openTab('Voice')
-    await screen.findByText('Default (demo-model)')
-    await choose('Project', 'storefront')
-    await choose('Model', 'Demo model · Demo')
-    await saved(() => expect(fleet.state.settings).toMatchObject({ projectId: 'web', instanceId: 'demo', model: 'demo-model' }))
+    expect(screen.queryByText('New threads from the glasses')).toBeNull()
+    expect(screen.queryByText('Permissions')).toBeNull()
   })
 })
 
@@ -107,6 +105,19 @@ describe('Read aloud', () => {
     return said
   }
 
+  it('says it is getting the voices, and why it has none when the machine does not answer', async () => {
+    await openTab('Voice')
+    const machine = fleet.machine('demo')!
+    let fail: (error: Error) => void = () => {}
+    vi.spyOn(machine, 'voices').mockReturnValue(new Promise((_, reject) => { fail = reject }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Read replies aloud' }))
+    await screen.findByText(/Getting the voices on/)
+    expect(screen.getByText('Test the voice').closest('button')?.disabled).toBe(true)
+    fail(new Error('Demo did not answer. Reading aloud needs T3 0.1.15 or later, and the machine on.'))
+    await screen.findByText(/did not answer/)
+    expect(screen.queryByText(/Getting the voices on/)).toBeNull()
+  })
+
   it('shows only its switch until it is turned on', async () => {
     await openTab('Voice')
     expect(screen.queryByText('Voice from')).toBeNull()
@@ -117,16 +128,16 @@ describe('Read aloud', () => {
     await turnedOn()
     await screen.findByText('Voice model')
     await choose('Voice model', 'Big')
-    await saved(() => expect(fleet.state.settings.readAloud).toMatchObject({ enabled: true, model: 'big', voice: '' }))
+    await saved(() => expect(readAloudFor(fleet.state.settings, 'demo')).toMatchObject({ enabled: true, model: 'big', voice: '' }))
     await choose('Voice', 'dan')
     await choose('Speed', '1.5×')
     fireEvent.click(screen.getByRole('switch', { name: 'Skip code' }))
     fireEvent.click(screen.getByRole('switch', { name: 'Auto-read new replies' }))
     await screen.findByText('Auto-read from')
     await choose('Auto-read from', /pinned/i)
-    await saved(() => expect(fleet.state.settings.readAloud).toMatchObject({ voice: 'dan', speed: 1.5, skipCode: false, autoRead: true, autoReadScope: 'pinned' }))
+    await saved(() => expect(readAloudFor(fleet.state.settings, 'demo')).toMatchObject({ voice: 'dan', speed: 1.5, skipCode: false, autoRead: true, autoReadScope: 'pinned' }))
     await choose('Voice from', 'ElevenLabs')
-    await saved(() => expect(fleet.state.settings.readAloud).toMatchObject({ provider: 'elevenlabs', model: '', voice: '' }))
+    await saved(() => expect(readAloudFor(fleet.state.settings, 'demo')).toMatchObject({ provider: 'elevenlabs', model: '', voice: '' }))
   })
 
   it('tests the voice, with pause and stop at the top of the page', async () => {
@@ -154,7 +165,7 @@ describe('Read aloud', () => {
     expect(speaker.busy).toBe(false)
     expect(speaker.lastEnd).toBe('stopped')
     expect(clear).toHaveBeenCalledOnce()
-    await saved(() => expect(fleet.state.settings.readAloud.enabled).toBe(false))
+    await saved(() => expect(readAloudFor(fleet.state.settings, 'demo').enabled).toBe(false))
   })
 
   it('says what is missing on the T3 machine', async () => {
@@ -228,7 +239,8 @@ describe('Display', () => {
     await choose('Clock', /24/)
     fireEvent.click(screen.getByRole('switch', { name: 'Show per-model limits' }))
     fireEvent.click(screen.getByRole('switch', { name: 'Group by project' }))
-    await saved(() => expect(fleet.state.settings).toMatchObject({ density: 'compact', scrollBy: 'page', clock: '24h', perModelLimits: false, groupByProject: true }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Show T3 groups' }))
+    await saved(() => expect(fleet.state.settings).toMatchObject({ density: 'compact', scrollBy: 'page', clock: '24h', perModelLimits: false, groupByProject: true, threadGroups: false }))
   })
 
   it('shows the widget key only in builds that contain the widget', async () => {
@@ -244,7 +256,27 @@ describe('Display', () => {
   })
 })
 
+describe('Alerts', () => {
+  it('saves whether to open on what needs you', async () => {
+    await openTab('Alerts')
+    fireEvent.click(screen.getByRole('switch', { name: 'Open on what needs me' }))
+    await saved(() => expect(fleet.state.settings.alerts.openOnAsk).toBe(true))
+  })
+})
+
 describe('Machines', () => {
+  it('sets what new threads on a machine start with, from what it offers', async () => {
+    await openTab('Machines')
+    fireEvent.click(screen.getByRole('button', { name: /Demo/ }))
+    await screen.findByText('Default (demo-model)')
+    await choose('Project', 'storefront')
+    await choose('Model', 'Demo model · Demo')
+    await choose('Permissions', 'Ask before every action')
+    await saved(() => expect(newThreadFor(fleet.state.settings, 'demo')).toMatchObject({ projectId: 'web', instanceId: 'demo', model: 'demo-model' }))
+    expect(fleet.state.settings.newThreadByMachine.demo.runtimeMode).not.toBe(DEFAULT_SETTINGS.runtimeMode)
+    expect(fleet.state.settings.projectId).toBe(DEFAULT_SETTINGS.projectId)
+  })
+
   /** The real client against a pretend T3 server, starting unpaired. */
   async function unpaired() {
     const server = t3Server()
@@ -346,5 +378,20 @@ describe('Machines', () => {
     fireEvent.click(sheet().getByText('Remove'))
     await saved(() => expect(fleet.state.machines).toEqual([]))
     expect(fleet.state.notice).toContain('t3 auth session')
+  })
+})
+
+describe('Glasses menu', () => {
+  it('moves an item in the chosen menu, and restores the default', async () => {
+    await openTab('Display')
+    fireEvent.click(screen.getByRole('switch', { name: 'Last pick first' }))
+    await saved(() => expect(fleet.state.settings.lastPickFirst).toBe(true))
+    await choose('Order of the menu on', 'Thread list')
+    expect(screen.getByLabelText<HTMLButtonElement>('Move Settle up').disabled).toBe(true)
+    fireEvent.click(screen.getByLabelText('Move Snooze until tomorrow up'))
+    await saved(() => expect(fleet.state.settings.menuOrder.list?.slice(0, 2)).toEqual(['snooze', 'settle']))
+    await saved(() => expect(within(screen.getByLabelText('Menu order: Thread list')).getAllByRole('listitem')[0].textContent).toContain('Snooze'))
+    fireEvent.click(screen.getByText('Reset to default'))
+    await saved(() => expect(fleet.state.settings.menuOrder).toEqual({}))
   })
 })

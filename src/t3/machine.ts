@@ -66,6 +66,8 @@ interface Watched {
 
 const FALLBACK_POLL_MS = 10_000
 const THREAD_FALLBACK_POLL_MS = 4_000
+/** Waits between tries at a thread's first load: soon at first, then every half minute. */
+export const THREAD_RETRY_MS = [2_000, 4_000, 8_000, 15_000, 30_000]
 const STREAM_GRACE_MS = 8_000
 /** How long each part of the dashboard and usage data stays fresh. */
 const INSIGHT_TTL: Record<keyof Insights, number> = { host: 15_000, limits: 60_000, scheduled: 60_000, usage: 120_000 }
@@ -82,6 +84,7 @@ interface Speaking {
 
 /** How long T3 gets to answer before reading aloud says it cannot be reached. */
 const ANSWER_MS = 10_000
+const NO_ANSWER = 'Cannot reach T3, and this is not kept on the phone.'
 
 /** One paired T3 server: its live thread feed, plus everything we ask of it. */
 export class Machine {
@@ -340,11 +343,12 @@ export class Machine {
 
   /**
    * Loads a thread, then keeps it current from the push stream. If the stream cannot connect (some
-   * WebViews block sockets) it falls back to refetching the snapshot every few seconds.
+   * WebViews block sockets) it falls back to refetching the snapshot every few seconds. A first load
+   * that fails is tried again until it works; `onProblem` gets why it failed, then null once it loads.
    */
-  openThread(threadId: string, onLive: (live: ThreadLive) => void): OpenThread {
-    let reader = this.subscribeThread(threadId, onLive)
-    const restart = () => { reader.close(); reader = this.subscribeThread(threadId, onLive) }
+  openThread(threadId: string, onLive: (live: ThreadLive) => void, onProblem?: (problem: string | null) => void): OpenThread {
+    let reader = this.subscribeThread(threadId, onLive, onProblem)
+    const restart = () => { reader.close(); reader = this.subscribeThread(threadId, onLive, onProblem) }
     const entry = { restart, close: () => reader.close() }
     this.readers.add(entry)
     return { close: () => { this.readers.delete(entry); entry.close() } }
@@ -373,13 +377,14 @@ export class Machine {
     return { close: () => { this.readers.delete(entry); entry.close() } }
   }
 
-  private subscribeThread(threadId: string, onLive: (live: ThreadLive) => void): OpenThread {
+  private subscribeThread(threadId: string, onLive: (live: ThreadLive) => void, onProblem?: (problem: string | null) => void): OpenThread {
     warmRpc(this.net, this.session)
     let closed = false
     let live: ThreadLive | null = null
     let handle: StreamHandle | null = null
     let streaming = false
     let poller: ReturnType<typeof setInterval> | undefined
+    let retry: ReturnType<typeof setTimeout> | undefined
     const emit = (next: ThreadLive) => { live = next; if (!closed) onLive(next) }
 
     const load = async () => {
@@ -387,17 +392,21 @@ export class Machine {
       if (!closed) emit(liveFromSnapshot(snapshot as never))
     }
 
-    void (async () => {
+    const first = async (attempt: number) => {
       try {
         await load()
       } catch (error) {
         if (closed) return
         if (error instanceof AuthError) return this.rejected()
         this.error = error instanceof Error ? error.message : 'Could not load the thread.'
+        onProblem?.(this.error)
         this.onChange()
+        // Until it loads there is nothing to show but "Loading…", so keep trying.
+        retry = setTimeout(() => void first(attempt + 1), THREAD_RETRY_MS[Math.min(attempt, THREAD_RETRY_MS.length - 1)])
         return
       }
       if (closed) return
+      if (attempt > 0) onProblem?.(null)
       handle = openStream<ThreadEvent>({
         net: this.net,
         session: this.session,
@@ -408,9 +417,10 @@ export class Machine {
         onAuthLost: () => this.rejected(),
       })
       poller = setInterval(() => { if (!streaming && !closed) void load().catch(() => {}) }, THREAD_FALLBACK_POLL_MS)
-    })()
+    }
+    void first(0)
 
-    return { close() { closed = true; handle?.close(); clearInterval(poller) } }
+    return { close() { closed = true; handle?.close(); clearInterval(poller); clearTimeout(retry) } }
   }
 
   sendVoice(thread: { id: string; status: ThreadStatus }, wav: Uint8Array, prompt: string) {
@@ -488,9 +498,17 @@ export class Machine {
     return catalog
   }
 
+  /** The voices this machine offers now, or an error when it does not answer within a few seconds. */
+  voices(provider: SynthesisProvider): Promise<SpeechCatalog> {
+    return this.answered(this.speechCatalog(provider, true)).catch((error: unknown) => {
+      if (error instanceof Error && error.message === NO_ANSWER) throw new Error(`${this.record.label} did not answer. Reading aloud needs T3 0.1.15 or later, and the machine on.`)
+      throw error
+    })
+  }
+
   /**
    * Starts reading `text` aloud on this machine; returns the audio stream's URL and its playback rate.
-   * Speech played to its end is kept in `cache`, and played from there the next time.
+   * The speech is kept in `cache`, and played from there the next time.
    */
   async speech(text: string, settings: ReadAloudSettings, cache = speechCache()): Promise<SpeechAudio> {
     if (!settings.enabled) throw new Error('Read aloud is off. Turn it on in the phone app.')
@@ -553,7 +571,7 @@ export class Machine {
   private answered<T>(request: Promise<T>): Promise<T> {
     let timer: ReturnType<typeof setTimeout>
     const late = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error('Cannot reach T3, and this is not kept on the phone.')), ANSWER_MS)
+      timer = setTimeout(() => reject(new Error(NO_ANSWER)), ANSWER_MS)
     })
     return Promise.race([request, late]).finally(() => clearTimeout(timer))
   }

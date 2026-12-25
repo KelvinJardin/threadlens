@@ -11,7 +11,7 @@ Swipe to move, tap to choose and double tap to go back. Tap and then hold to ope
 | Needs you card | If several threads are waiting, tap, then swipe to one. Tap an approval twice to allow it, or use **Allow** and **Deny** in the menu. A question opens its thread. |
 | Usage | Swipe to a provider and tap to list its accounts. Accounts signed in on one machine are named after it. |
 | Open thread | Use the menu to pin or unpin, settle, or stop an active run. Pinning changes T3’s own pinned list. |
-| New thread | Swipe to choose a project. When several machines are paired, tap to switch between machine and project. Hold to record your request. |
+| New thread | Swipe to choose a project. When several machines are paired, tap to switch between machine and project. Hold to record your request. Start with "In", a project's name and a pause ("In storefront, add dark mode") to send it to that project. |
 | Pending question | Tap to open it, swipe through choices, then tap to select. For an approval, read the action before choosing a decision. |
 | Reading history | Swipe back to review older output. Tap to jump to the latest reply. For faster scrolling, select **Display → Each swipe scrolls → A whole screen**. |
 
@@ -19,7 +19,7 @@ Swipe to move, tap to choose and double tap to go back. Tap and then hold to ope
 
 ## Change your mind before sending
 
-To confirm every message, turn on **Voice → Review before sending** on the phone: letting go stops the recording, a tap sends it, a swipe discards it and a hold adds more. With **Read replies aloud** on too, swipe to hear the message before you send it, and double tap to discard it.
+To confirm every message, turn on **Voice → Review before sending** on the phone: letting go stops the recording, a tap sends it, a double tap discards it and a hold adds more. Swipes still scroll the thread. With **Read replies aloud** on too, a swipe reads the message back to you before you send it, and a double tap first stops the voice.
 
 Release the touchpad to start the countdown. Swipe to send immediately. Tap to pause, then hold to discard or swipe to send. A paused message expires after a minute. The menu also offers **Cancel voice send**. A zero-second delay skips the countdown.
 
@@ -28,6 +28,10 @@ Changing the selected thread on the phone leaves the queued reply addressed to i
 ## Group threads by project
 
 On the phone, turn on **Display → Group by project**. Threads that need you come first, then pinned threads, then a heading for each project. Swipes skip the headings. The phone’s list follows the same order.
+
+## Open a T3 group
+
+Threads you grouped in T3 share one row. Tap it to show its threads; double tap inside the group to close it. To list every thread on its own, turn off **Display → Show T3 groups** on the phone.
 
 ## Send T3’s suggestion
 

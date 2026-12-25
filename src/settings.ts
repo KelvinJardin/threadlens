@@ -1,5 +1,6 @@
 import { DEFAULT_SEND_DELAY, normalizeSendDelay } from './audio/hold'
 import { DEFAULT_RECORD_LIMIT, DEFAULT_VOICE_PROMPT, OLD_VOICE_PROMPTS, RECORD_LIMITS } from './config'
+import { normalizeMenuOrder, type MenuOrder } from './glasses/menuOrder'
 import type { Store } from './t3/session'
 
 export type RuntimeMode = 'approval-required' | 'auto-accept-edits' | 'auto' | 'full-access'
@@ -32,6 +33,8 @@ export interface NewThreadSettings {
   listFields: ListField[]
   /** List threads that are not pinned under a heading for each project. */
   groupByProject: boolean
+  /** Threads grouped in T3 share one row in the list, which opens to show them. */
+  threadGroups: boolean
   /** Pages shown on the glasses, and the one the app opens on. */
   pages: Page[]
   startPage: Page
@@ -45,8 +48,33 @@ export interface NewThreadSettings {
   dashboardActions: boolean
   /** Show limits that belong to one model (like "Weekly · Fable") on the Usage page, dashboard and in warnings. */
   perModelLimits: boolean
-  /** Replies read aloud on the phone (and so its Bluetooth headphones), made by the T3 server. */
+  /** The order of the glasses' menus, for the ones you changed. */
+  menuOrder: MenuOrder
+  /** The menu item picked last comes first the next time. */
+  lastPickFirst: boolean
+  /**
+   * Replies read aloud on the phone (and so its Bluetooth headphones), made by the T3 server. This is
+   * the setup for machines that have none of their own in `readAloudByMachine`.
+   */
   readAloud: ReadAloudSettings
+  /** Each machine's own read-aloud setup, by machine id: machines have their own voices and keys. */
+  readAloudByMachine: Record<string, ReadAloudSettings>
+  /** The machine whose read-aloud setup the Voice tab shows; empty for the default machine. */
+  readAloudMachine: string
+  /**
+   * Each machine's own defaults for new threads, by machine id: projects and models belong to a machine.
+   * The top-level project, model and permissions are for machines without their own.
+   */
+  newThreadByMachine: Record<string, NewThreadDefaults>
+}
+
+/** What a new thread on one machine starts with. */
+export type NewThreadDefaults = Pick<NewThreadSettings, 'projectId' | 'instanceId' | 'model' | 'runtimeMode'>
+
+/** The settings a new thread on this machine starts with: its own defaults, or the shared ones. */
+export function newThreadFor(settings: NewThreadSettings, machineId: string | undefined): NewThreadSettings {
+  const own = machineId ? settings.newThreadByMachine[machineId] : undefined
+  return own ? { ...settings, ...own } : settings
 }
 
 export type ReadAloudProvider = 'local' | 'xai' | 'openrouter' | 'elevenlabs'
@@ -85,6 +113,11 @@ export const READ_ALOUD_PROVIDERS: Array<{ value: ReadAloudProvider; label: stri
 export const READ_ALOUD_SPEEDS = [0.75, 1, 1.25, 1.5]
 export const DEFAULT_READ_ALOUD: ReadAloudSettings = { enabled: false, provider: 'local', model: '', voice: '', speed: 1, skipCode: true, autoRead: false, autoReadScope: 'open' }
 
+/** A machine's read-aloud setup: its own, or the shared one until it has its own. */
+export function readAloudFor(settings: Pick<NewThreadSettings, 'readAloud' | 'readAloudByMachine'>, machineId: string | undefined): ReadAloudSettings {
+  return (machineId && settings.readAloudByMachine[machineId]) || settings.readAloud
+}
+
 function normalizeReadAloud(raw: unknown): ReadAloudSettings {
   const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   const d = DEFAULT_READ_ALOUD
@@ -108,13 +141,15 @@ export interface AlertSettings {
   failed: boolean
   /** A page made by a thread was rewritten. */
   pageUpdated: boolean
+  /** When the app opens (or comes back), go straight to a question that waits on you. */
+  openOnAsk: boolean
   /** Warn when a usage limit passes this percent. 0 is off. */
   limitPercent: number
 }
 
 export const LIMIT_THRESHOLDS = [0, 70, 80, 90, 95]
 export const BUDGETS = [0, 10, 25, 50, 100, 250, 500]
-export const DEFAULT_ALERTS: AlertSettings = { needsYou: true, finished: true, failed: true, pageUpdated: false, limitPercent: 90 }
+export const DEFAULT_ALERTS: AlertSettings = { needsYou: true, finished: true, failed: true, pageUpdated: false, openOnAsk: false, limitPercent: 90 }
 export const DEFAULT_QUICK_REPLIES = ['Continue', 'Ship it', 'Explain briefly', 'Stop and summarize']
 /** The glasses menu allows 10 items and 32 bytes per label. */
 export const MAX_QUICK_REPLIES = 5
@@ -136,7 +171,7 @@ function normalizeAlerts(raw: unknown): AlertSettings {
   const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   const flag = (key: keyof Omit<AlertSettings, 'limitPercent'>) => (typeof o[key] === 'boolean' ? (o[key] as boolean) : DEFAULT_ALERTS[key])
   return {
-    needsYou: flag('needsYou'), finished: flag('finished'), failed: flag('failed'), pageUpdated: flag('pageUpdated'),
+    needsYou: flag('needsYou'), finished: flag('finished'), failed: flag('failed'), pageUpdated: flag('pageUpdated'), openOnAsk: flag('openOnAsk'),
     limitPercent: LIMIT_THRESHOLDS.includes(o.limitPercent as number) ? (o.limitPercent as number) : DEFAULT_ALERTS.limitPercent,
   }
 }
@@ -267,6 +302,7 @@ export const DEFAULT_SETTINGS: NewThreadSettings = {
   clock: '12h',
   listFields: DEFAULT_LIST_FIELDS,
   groupByProject: false,
+  threadGroups: true,
   pages: PAGES.map(p => p.value),
   startPage: 'pinned',
   threadPages: [],
@@ -275,7 +311,12 @@ export const DEFAULT_SETTINGS: NewThreadSettings = {
   quickReplies: DEFAULT_QUICK_REPLIES,
   dashboardActions: true,
   perModelLimits: true,
+  menuOrder: {},
+  lastPickFirst: false,
   readAloud: DEFAULT_READ_ALOUD,
+  readAloudByMachine: {},
+  readAloudMachine: '',
+  newThreadByMachine: {},
 }
 
 const KEY = 't3g2.settings'
@@ -302,6 +343,7 @@ export function normalizeSettings(raw: unknown): NewThreadSettings {
     clock: CLOCKS.some(c => c.value === o.clock) ? (o.clock as ClockFormat) : DEFAULT_SETTINGS.clock,
     listFields: normalizeListFields(o.listFields),
     groupByProject: o.groupByProject === true,
+    threadGroups: o.threadGroups !== false,
     // Settings saved before the Scheduled tasks page existed (they have no `alerts` yet) get it switched on.
     ...pagesOf(Array.isArray(o.pages) && o.alerts === undefined && !o.pages.includes('tasks') ? [...o.pages, 'tasks'] : o.pages, o.startPage, normalizeThreadPages(o.threadPages)),
     alerts: normalizeAlerts(o.alerts),
@@ -309,7 +351,25 @@ export function normalizeSettings(raw: unknown): NewThreadSettings {
     quickReplies: normalizeQuickReplies(o.quickReplies),
     dashboardActions: typeof o.dashboardActions === 'boolean' ? o.dashboardActions : true,
     perModelLimits: typeof o.perModelLimits === 'boolean' ? o.perModelLimits : true,
+    menuOrder: normalizeMenuOrder(o.menuOrder),
+    lastPickFirst: o.lastPickFirst === true,
     readAloud: normalizeReadAloud(o.readAloud),
+    readAloudByMachine: Object.fromEntries(Object.entries(o.readAloudByMachine && typeof o.readAloudByMachine === 'object' ? o.readAloudByMachine : {})
+      .slice(0, 20).map(([id, r]) => [id.slice(0, 200), normalizeReadAloud(r)])),
+    // Saved by 1.1.4 inside readAloud.
+    readAloudMachine: typeof o.readAloudMachine === 'string' ? o.readAloudMachine.slice(0, 200)
+      : typeof (o.readAloud as { machineId?: unknown } | undefined)?.machineId === 'string' ? (o.readAloud as { machineId: string }).machineId.slice(0, 200) : '',
+    newThreadByMachine: Object.fromEntries(Object.entries(o.newThreadByMachine && typeof o.newThreadByMachine === 'object' ? o.newThreadByMachine : {})
+      .slice(0, 20).map(([id, raw]) => {
+        const n = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+        const own: NewThreadDefaults = {
+          projectId: text(n.projectId, DEFAULT_SETTINGS.projectId) || DEFAULT_SETTINGS.projectId,
+          instanceId: text(n.instanceId, ''),
+          model: text(n.model, ''),
+          runtimeMode: isRuntime(n.runtimeMode) ? n.runtimeMode : DEFAULT_SETTINGS.runtimeMode,
+        }
+        return [id.slice(0, 200), own]
+      })),
   }
 }
 
