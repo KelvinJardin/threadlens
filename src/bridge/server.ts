@@ -8,7 +8,8 @@
  *   T3_MACHINES   JSON list: [{"label":"desk","origin":"http://127.0.0.1:3773","token":"..."}]
  *                 or, for one machine, T3_ORIGIN, T3_TOKEN and T3_LABEL (default "T3")
  *   PORT, HOST    where to listen (default 127.0.0.1:8790)
- *   BRIDGE_PATH   optional secret URL prefix (e.g. /<random>); when set, the bridge answers only under it
+ *   BRIDGE_PATH   secret URL prefix (e.g. /<random>), strongly recommended with pop-ups; when set, the bridge
+ *                 answers only under it, and without it the bridge warns at start
  *   NOTIFY_STATE  file for the phones allowed glasses notifications
  *                 (default ~/.local/state/thread-lens-bridge/notify.json)
  *
@@ -212,6 +213,10 @@ export function main() {
   const port = Number(process.env.PORT ?? 8790)
   const host = process.env.HOST ?? '127.0.0.1'
   const prefix = normalizePrefix(process.env.BRIDGE_PATH ?? '')
+  // Optional, but without it /notify answers to a phone's Even ID alone: say so where the bridge starts.
+  if (prefix.length < 17) {
+    console.warn(`Warning: ${prefix ? 'BRIDGE_PATH is short' : 'BRIDGE_PATH is not set'}. Glasses pop-ups (/notify) carry no WIDGET_KEY, so anyone who can reach this bridge and knows your phone's Even ID can read them. Set BRIDGE_PATH to a random path (openssl rand -hex 16) and add it to VITE_WIDGET_ENDPOINT. See tools/bridge/bridge.env.example.`)
+  }
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://bridge')
     const send = (status: number, body: unknown) => {

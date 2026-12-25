@@ -99,6 +99,21 @@ describe('widget bridge', () => {
     await vi.waitFor(async () => expect(await poll()).toMatchObject({ title: 'Finished: Thread a', description: 'The tests pass.' }))
   })
 
+  it('warns at start without a BRIDGE_PATH, or with a short one', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    for (const [path, warns] of [['', 'is not set'], ['/short', 'is short'], ['/9f86d081884c7d659a2feaa0c55ad015', null]] as const) {
+      await new Promise(resolve => { server.close(resolve); server.closeAllConnections() })
+      warn.mockClear()
+      vi.stubEnv('BRIDGE_PATH', path)
+      vi.resetModules()
+      server = (await import('./server')).main()
+      await new Promise(resolve => server.once('listening', resolve))
+      if (warns) expect(warn).toHaveBeenCalledWith(expect.stringContaining(`BRIDGE_PATH ${warns}`))
+      else expect(warn).not.toHaveBeenCalled()
+    }
+    warn.mockRestore()
+  })
+
   it('requires BRIDGE_PATH on every route when configured', async () => {
     await new Promise(resolve => { server.close(resolve); server.closeAllConnections() })
     vi.stubEnv('BRIDGE_PATH', '/secret-prefix')
