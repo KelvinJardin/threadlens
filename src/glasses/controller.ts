@@ -110,21 +110,26 @@ const SIDE_W = 140
 const CARD = { x: SIDE_W + BAR_W + 2, y: rowY(0), w: FULL_W - SIDE_W - BAR_W - 6, h: rowsH(CARD_ROWS + 1), border: 2, pad: 10 }
 
 const encoder = new TextEncoder()
-/** A menu label within the firmware's 32 UTF-8 bytes, cut on a character boundary. */
+/**
+ * Longest menu label, in UTF-8 bytes. The SDK allows 32, but the glasses refused a whole page, every time,
+ * whose menu had a label cut to exactly 32 bytes ending in `…`. So stay below that, and cut with plain dots.
+ */
+const MENU_LABEL_BYTES = 31
 /** "Loading…", or why it has not loaded yet while it is tried again. */
 export function loadingText(problem: string | null): string {
   return problem ? `Can't load this yet: ${problem}\nTrying again…` : 'Loading…'
 }
 
+/** A menu label the glasses accept, cut on a character boundary. */
 export function menuLabel(name: string): string {
   const clean = name.replace(/\s+/g, ' ').trim() || '·'
-  if (encoder.encode(clean).length <= 32) return clean
+  if (encoder.encode(clean).length <= MENU_LABEL_BYTES) return clean
   let out = ''
   for (const char of clean) {
-    if (encoder.encode(`${out}${char}…`).length > 32) break
+    if (encoder.encode(`${out}${char}...`).length > MENU_LABEL_BYTES) break
     out += char
   }
-  return `${out.trimEnd()}…`
+  return `${out.trimEnd()}...`
 }
 /** How long a first tap stays armed, waiting for the second. */
 const ARM_MS = 6_000
@@ -281,6 +286,8 @@ export class GlassesController {
   private renderTimer: ReturnType<typeof setTimeout> | undefined
   private seen: Record<string, string> = {}
   private rendering: Promise<void> = Promise.resolve()
+  /** The page the glasses refused, and how many times in a row. */
+  private refusedPage = { layout: '', times: 0 }
   /** The menu asked for last, and the screen it was for. */
   private shownMenu: { layout: string; menu?: Array<[number, string]>; items: string } | null = null
   /** How often the glasses refused the text a container should show now. */
@@ -572,6 +579,9 @@ export class GlassesController {
         }
         return this.sendImages(images)
       }
+      // Refused before: try it as it is once more, then without its menu, then also without its texts, which
+      // follow one by one. A screen without a menu still scrolls and talks; a refused page is stuck.
+      const plainer = this.refusedPage.layout === layout ? this.refusedPage.times % 4 : 0
       this.layout = layout
       this.sent.clear()
       this.refused.clear()
@@ -585,7 +595,7 @@ export class GlassesController {
       })
       const textObject = [input, ...boxes.map(box => {
         const [id, name] = C[box.slot]
-        const text = box.text || ' '
+        const text = plainer === 3 ? ' ' : box.text || ' '
         this.sent.set(box.slot, text)
         this.bright.set(box.slot, box.brightness)
         return new this.sdk.TextContainerProperty({
@@ -596,7 +606,7 @@ export class GlassesController {
         })
       })]
       // The menu is replaced wholesale on every rebuild, so each screen declares its own.
-      const menuObject = menu
+      const menuObject = menu && plainer < 2
         ? new this.sdk.MenuContainerProperty({ menuItems: menu.map(([itemID, itemName]) => new this.sdk.MenuItemProperty({ itemID, itemName })) })
         : undefined
       const imageObject = images.length ? images.map((image, i) => new this.sdk.ImageContainerProperty({
@@ -606,17 +616,22 @@ export class GlassesController {
         containerTotalNum: textObject.length + (imageObject?.length ?? 0), textObject,
         ...(imageObject ? { imageObject } : {}), ...(menuObject ? { menuObject } : {}),
       }
-      let shown = true
+      let shown: boolean
+      let refused = false
       if (!this.created) {
         const result = await this.reply(this.bridge.createStartUpPageContainer(new this.sdk.CreateStartUpPageContainer(page)))
         // A reloaded WebView already owns a page; replace it instead.
         this.created = result === 0 || !!(await this.reply(this.bridge.rebuildPageContainer(new this.sdk.RebuildPageContainer(page))))
         shown = this.created
         if (!this.created) console.error('[thread-lens] could not create the glasses page', result)
-      } else if (!(await this.reply(this.bridge.rebuildPageContainer(new this.sdk.RebuildPageContainer(page))))) {
-        console.error('[thread-lens] page rebuild rejected', layout)
-        shown = false
+      } else {
+        const result = await this.reply(this.bridge.rebuildPageContainer(new this.sdk.RebuildPageContainer(page)))
+        shown = !!result
+        refused = result === false // no answer at all says nothing about what is on the page
+        if (!shown) console.error('[thread-lens] page rebuild rejected', layout)
       }
+      if (refused) this.refusedPage = { layout, times: this.refusedPage.layout === layout ? this.refusedPage.times + 1 : 1 }
+      else if (shown) this.refusedPage = { layout: '', times: 0 }
       // The old page is still up if the glasses refused this one. Forget that this layout is showing, so
       // the next frame rebuilds instead of writing new text into the wrong page.
       if (!shown) { this.layout = ''; return }
@@ -655,7 +670,8 @@ export class GlassesController {
       if (this.sentImages[i] === image.key) continue
       this.sentImages[i] = image.key
       const [containerID, containerName] = IMAGES[i]
-      const result: unknown = await this.bridge.updateImageRawData(new this.sdk.ImageRawDataUpdate({ containerID, containerName, imageData: image.png })).catch(() => 'sendFailed')
+      const answer = await this.reply<unknown>(this.bridge.updateImageRawData(new this.sdk.ImageRawDataUpdate({ containerID, containerName, imageData: image.png })))
+      const result = answer === null || answer === false ? 'sendFailed' : answer
       if (typeof result !== 'string' || result === 'success' || !image.optional) continue
       // The place squares did not make it: use text dots from now on.
       this.drawSquares = false

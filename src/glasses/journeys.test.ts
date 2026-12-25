@@ -1733,3 +1733,55 @@ describe('a slow link to the glasses', () => {
     expect(sent.filter(name => name === 'thumb')).toHaveLength(1)
   })
 })
+
+describe('a page the glasses refuse', () => {
+  /** Glasses that refuse every page `bad` says, and count the refusals. */
+  async function picky(bad: (page: { menuObject?: { menuItems?: { itemName?: string }[] }; textObject?: { content?: string }[] }) => boolean) {
+    const g = await glasses()
+    const rebuild = g.bridge.rebuildPageContainer
+    let refusals = 0
+    g.bridge.rebuildPageContainer = async page => {
+      if (bad(page as never)) { refusals++; return false }
+      return rebuild(page)
+    }
+    return { g, refusals: () => refusals }
+  }
+
+  it('is drawn without its menu, so the thread still opens and scrolls', async () => {
+    const { g, refusals } = await picky(page => !!page.menuObject)
+    await g.open('Fix flaky checkout')
+    await g.wait(6_000)
+    expect(refusals()).toBe(4) // twice for the list, twice for the thread
+    expect(g.text('body')).not.toContain('Loading')
+    expect(g.text('head')).toContain('Fix flaky checkout')
+    await g.wait(10_000)
+    expect(refusals()).toBe(4)
+  })
+
+  it('is drawn empty and then filled in when a text is what they refuse', async () => {
+    const { g, refusals } = await picky(page => !!page.textObject?.some(box => box.content?.includes('Fix flaky checkout')))
+    await g.open('Fix flaky checkout')
+    await g.wait(8_000)
+    expect(refusals()).toBe(6) // three for the list, which names it too, and three for the thread
+    expect(g.text('head')).toContain('Fix flaky checkout')
+  })
+
+  it('keeps its menu after one refusal', async () => {
+    let left = 1
+    const { g } = await picky(() => left-- > 0)
+    await g.open('Fix flaky checkout')
+    await g.wait(4_000)
+    expect(g.menu()).toContain('Record hands-free')
+  })
+})
+
+it('goes on drawing when a picture never gets an answer', async () => {
+  const g = await glasses()
+  await g.open('Fix flaky checkout')
+  g.bridge.updateImageRawData = () => new Promise(() => {})
+  await g.doubleTap()
+  await g.wait(10_000)
+  await g.open('Release notes')
+  await g.wait(10_000)
+  expect(g.text('head')).toContain('Release notes')
+})
