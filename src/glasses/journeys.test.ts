@@ -1766,6 +1766,54 @@ describe('a page the glasses refuse', () => {
     expect(g.text('head')).toContain('Fix flaky checkout')
   })
 
+  it('gets its menu back once the glasses take the whole page again', async () => {
+    let refuse = true
+    const { g, refusals } = await picky(page => refuse && !!page.menuObject)
+    await g.open('Fix flaky checkout')
+    await g.wait(6_000)
+    expect(g.menu()).toEqual([])
+    refuse = false
+    await g.wait(61_000)
+    expect(refusals()).toBe(4)
+    expect(g.menu()).toContain('Record hands-free')
+  })
+
+  it('tries the whole page again less and less often while it is still refused', async () => {
+    const { g, refusals } = await picky(page => !!page.menuObject)
+    await g.open('Fix flaky checkout')
+    await g.wait(6_000)
+    expect(refusals()).toBe(4)
+    await g.wait(61_000)
+    expect(refusals()).toBe(5) // one try after a minute, straight back to the page without its menu
+    await g.wait(61_000)
+    expect(refusals()).toBe(5) // the next waits two minutes
+    await g.wait(60_000)
+    expect(refusals()).toBe(6)
+    expect(g.text('head')).toContain('Fix flaky checkout')
+  })
+
+  it('does not try the whole page again while you hold to talk', async () => {
+    const { g, refusals } = await picky(page => !!page.menuObject)
+    await g.open('Fix flaky checkout')
+    await g.wait(6_000)
+    await g.press()
+    await g.speak()
+    await g.wait(61_000)
+    expect(refusals()).toBe(4)
+  })
+
+  it('is drawn without its pictures when they are what the glasses refuse', async () => {
+    const { g, refusals } = await picky(page => !!(page as { imageObject?: unknown[] }).imageObject?.length)
+    const picture = vi.spyOn(g.bridge, 'updateImageRawData')
+    await g.pick('Dashboard')
+    await g.wait(8_000)
+    expect(g.screen()).not.toContain('New thread')
+    const refused = refusals()
+    await g.wait(10_000)
+    expect(refusals()).toBe(refused)
+    expect(picture).not.toHaveBeenCalled()
+  })
+
   it('keeps its menu after one refusal', async () => {
     let left = 1
     const { g } = await picky(() => left-- > 0)

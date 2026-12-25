@@ -102,6 +102,9 @@ const DRAW_WAIT_MS = 8_000
 const FIRST: Slot[] = ['selected', 'body', 'status']
 /** Tries at a text the glasses refuse before the whole page is drawn again. */
 const TEXT_TRIES = 3
+/** A page drawn plainer than asked tries the whole page again after this, then twice as long each time. */
+const PLAIN_RETRY_MS = 60_000
+const PLAIN_RETRY_MAX_MS = 10 * 60_000
 /** Pictures on a page, by position in its list. */
 const IMAGES: Array<[id: number, name: string]> = [[11, 'image'], [12, 'image2'], [13, 'image3']]
 /** The dashboard, laid out like Even's: time and counts on the left, then the place squares, then the card. */
@@ -288,6 +291,8 @@ export class GlassesController {
   private rendering: Promise<void> = Promise.resolve()
   /** The page the glasses refused, and how many times in a row. */
   private refusedPage = { layout: '', times: 0 }
+  /** A page shown without some of what it asked for, and when to try all of it again. */
+  private plainPage: { layout: string; at: number; wait: number } | null = null
   /** The menu asked for last, and the screen it was for. */
   private shownMenu: { layout: string; menu?: Array<[number, string]>; items: string } | null = null
   /** How often the glasses refused the text a container should show now. */
@@ -557,7 +562,7 @@ export class GlassesController {
       if (!frame) return
       this.latest = null
       const { layout, boxes, menu, images } = frame
-      if (layout === this.layout && this.created) {
+      if (layout === this.layout && this.created && !this.fullAgain(layout)) {
         // Each text is a message of its own over a slow link. Once a newer frame is waiting (another swipe),
         // the scrollbar and the rest of this one are left to it.
         const rank = (box: Box) => (FIRST.includes(box.slot) ? FIRST.indexOf(box.slot) : FIRST.length)
@@ -609,7 +614,7 @@ export class GlassesController {
       const menuObject = menu && plainer < 2
         ? new this.sdk.MenuContainerProperty({ menuItems: menu.map(([itemID, itemName]) => new this.sdk.MenuItemProperty({ itemID, itemName })) })
         : undefined
-      const imageObject = images.length ? images.map((image, i) => new this.sdk.ImageContainerProperty({
+      const imageObject = images.length && plainer < 3 ? images.map((image, i) => new this.sdk.ImageContainerProperty({
         xPosition: image.x, yPosition: image.y, width: image.w, height: image.h, containerID: IMAGES[i][0], containerName: IMAGES[i][1],
       })) : undefined
       const page = {
@@ -632,12 +637,28 @@ export class GlassesController {
       }
       if (refused) this.refusedPage = { layout, times: this.refusedPage.layout === layout ? this.refusedPage.times + 1 : 1 }
       else if (shown) this.refusedPage = { layout: '', times: 0 }
+      if (shown && plainer >= 2) {
+        const wait = this.plainPage?.layout === layout ? Math.min(PLAIN_RETRY_MAX_MS, this.plainPage.wait * 2) : PLAIN_RETRY_MS
+        this.plainPage = { layout, at: Date.now() + wait, wait }
+      } else if (shown && this.plainPage?.layout === layout) this.plainPage = null
       // The old page is still up if the glasses refused this one. Forget that this layout is showing, so
       // the next frame rebuilds instead of writing new text into the wrong page.
       if (!shown) { this.layout = ''; return }
+      // Drawn without its pictures: there are no containers to send them to.
+      if (plainer >= 3) this.sentImages = images.map(image => image.key)
       await this.sendImages(images)
     })
     return this.rendering
+  }
+
+  /**
+   * A page drawn without its menu, or emptier still, tries all of it again from time to time: the refusal
+   * may have passed. Not while you hold to talk, when a redraw would get in the way of the microphone.
+   */
+  private fullAgain(layout: string): boolean {
+    if (this.plainPage?.layout !== layout || Date.now() < this.plainPage.at || this.recorder.busy) return false
+    this.refusedPage = { layout, times: 1 } // one more refusal goes straight back to the plainer page
+    return true
   }
 
   /**
