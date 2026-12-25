@@ -58,7 +58,10 @@ describe('Voice', () => {
     fireEvent.click(screen.getByRole('switch', { name: 'Transcribe on my T3 machine' }))
     await choose('Time to cancel', 'Send right away')
     await choose('Longest message', '5 minutes')
-    await saved(() => expect(fleet.state.settings).toMatchObject({ transcribeOnServer: false, sendDelay: 0, maxRecordSeconds: 300 }))
+    expect(screen.getByText(/stops and sends at this length/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('switch', { name: 'Review before sending' }))
+    expect(await screen.findByText(/stops for review at this length/)).toBeTruthy()
+    await saved(() => expect(fleet.state.settings).toMatchObject({ transcribeOnServer: false, sendDelay: 0, maxRecordSeconds: 300, reviewBeforeSend: true }))
   })
 
   it('saves edited quick replies without the blank ones, and restores the defaults', async () => {

@@ -506,11 +506,13 @@ export class Machine {
     })
   }
 
-  /** Starts reading `text` aloud on this machine; returns the audio stream's URL and its playback rate. */
-  async speech(text: string, settings: ReadAloudSettings): Promise<SpeechAudio> {
+  /**
+   * Starts reading `text` aloud on this machine; returns the audio stream's URL and its playback rate.
+   * The speech is kept in `cache`, and played from there the next time.
+   */
+  async speech(text: string, settings: ReadAloudSettings, cache = speechCache()): Promise<SpeechAudio> {
     if (!settings.enabled) throw new Error('Read aloud is off. Turn it on in the phone app.')
     const provider = settings.provider
-    const cache = speechCache()
     const { model, voice, speed } = settings
     const key = speechKey({ origin: this.session.origin, provider, model, voice, speed, text })
     const kept = await cache.lookup(key, () => this.voiceNow(settings))

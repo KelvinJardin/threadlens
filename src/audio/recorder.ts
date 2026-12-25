@@ -40,6 +40,10 @@ export class Recorder {
   get elapsedMs() {
     return this.bankedMs + (this.state === 'recording' ? Date.now() - this.segmentStart : 0)
   }
+  /** Nothing captured yet. */
+  get empty() { return this.bytes === 0 }
+  /** At the longest length, so it cannot be continued. */
+  get full() { return this.bankedMs >= this.maxMs() || this.bytes >= (this.maxMs() / 1000) * BYTES_PER_SECOND }
   get releasedWhileOpening() { return this.releaseRequested }
 
   /** Starts a new recording, or resumes a paused one. */
@@ -106,14 +110,20 @@ export class Recorder {
     }
     if (this.state === 'recording') await this.bridge.audioControl(false).catch(() => {})
     if (this.state !== 'recording' && this.state !== 'paused') return null
+    const pcm = this.captured()
+    this.reset()
+    return { pcm }
+  }
+
+  /** What was said so far, without ending the recording. */
+  captured(): Uint8Array {
     const pcm = new Uint8Array(this.bytes)
     let offset = 0
     for (const chunk of this.chunks) {
       pcm.set(chunk, offset)
       offset += chunk.byteLength
     }
-    this.reset()
-    return { pcm }
+    return pcm
   }
 
   async cancel() {
