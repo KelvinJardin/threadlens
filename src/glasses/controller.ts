@@ -96,6 +96,10 @@ const C = {
 const MAX_TEXT_BOXES = 7
 /** Dropped first, if a page would have too many: the scrollbar, then the clock, then the dim layer. */
 const SHED_ORDER: Slot[] = ['thumb', 'bar', 'clock', 'prompt']
+/** How long one call to the glasses may take before the next one goes ahead without it. */
+const DRAW_WAIT_MS = 8_000
+/** Tries at a text the glasses refuse before the whole page is drawn again. */
+const TEXT_TRIES = 3
 /** Pictures on a page, by position in its list. */
 const IMAGES: Array<[id: number, name: string]> = [[11, 'image'], [12, 'image2'], [13, 'image3']]
 /** The dashboard, laid out like Even's: time and counts on the left, then the place squares, then the card. */
@@ -275,6 +279,10 @@ export class GlassesController {
   private renderTimer: ReturnType<typeof setTimeout> | undefined
   private seen: Record<string, string> = {}
   private rendering: Promise<void> = Promise.resolve()
+  /** How often the glasses refused the text a container should show now. */
+  private refused = new Map<Slot, number>()
+  /** The glasses have said yes to a text, so a no means something. */
+  private textAccepted = false
   /** A hands-free recording: started from the menu, so it keeps going after the touchpad is released. */
   private latched = false
   /** The recording is being played back, and what the status row says about that. */
@@ -537,17 +545,23 @@ export class GlassesController {
         for (const box of boxes) {
           const text = box.text || ' '
           if (this.sent.get(box.slot) === text && this.bright.get(box.slot) === box.brightness) continue
+          if (this.sent.get(box.slot) !== text) this.refused.delete(box.slot)
           this.sent.set(box.slot, text)
           this.bright.set(box.slot, box.brightness)
           const [id, name] = C[box.slot]
-          await this.bridge.textContainerUpgrade(new this.sdk.TextContainerUpgrade({
+          const shown = await this.reply(this.bridge.textContainerUpgrade(new this.sdk.TextContainerUpgrade({
             containerID: id, containerName: name, content: text, textColor: box.brightness,
-          })).catch(() => false)
+          })))
+          if (shown) { this.textAccepted = true; this.refused.delete(box.slot); continue }
+          this.missed(box.slot)
+          // The link is stuck: more texts would only wait behind this one. The next refresh sends the rest.
+          if (shown === null) return
         }
         return this.sendImages(images)
       }
       this.layout = layout
       this.sent.clear()
+      this.refused.clear()
       this.bright.clear()
       this.sentImages = []
       // Input goes to an empty full-screen layer underneath everything. The firmware animates a
@@ -581,12 +595,12 @@ export class GlassesController {
       }
       let shown = true
       if (!this.created) {
-        const result = await this.bridge.createStartUpPageContainer(new this.sdk.CreateStartUpPageContainer(page))
+        const result = await this.reply(this.bridge.createStartUpPageContainer(new this.sdk.CreateStartUpPageContainer(page)))
         // A reloaded WebView already owns a page; replace it instead.
-        this.created = result === 0 || await this.bridge.rebuildPageContainer(new this.sdk.RebuildPageContainer(page))
+        this.created = result === 0 || !!(await this.reply(this.bridge.rebuildPageContainer(new this.sdk.RebuildPageContainer(page))))
         shown = this.created
         if (!this.created) console.error('[thread-lens] could not create the glasses page', result)
-      } else if (!(await this.bridge.rebuildPageContainer(new this.sdk.RebuildPageContainer(page)))) {
+      } else if (!(await this.reply(this.bridge.rebuildPageContainer(new this.sdk.RebuildPageContainer(page))))) {
         console.error('[thread-lens] page rebuild rejected', layout)
         shown = false
       }
@@ -596,6 +610,28 @@ export class GlassesController {
       await this.sendImages(images)
     })
     return this.rendering
+  }
+
+  /**
+   * What the glasses answered: false if the call failed, null if no answer came in time. Every draw waits
+   * for the one before, so a call that never answers would otherwise freeze the screen for good.
+   */
+  private async reply<T>(call: Promise<T>): Promise<T | false | null> {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      return await Promise.race([call, new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), DRAW_WAIT_MS) })])
+    } catch { return false } finally { clearTimeout(timer) }
+  }
+
+  /**
+   * A text did not reach the glasses, which still show the old one. Forget that it was sent, so the next
+   * refresh sends it again; if that keeps failing, draw the whole page again instead.
+   */
+  private missed(slot: Slot) {
+    const tries = (this.refused.get(slot) ?? 0) + 1
+    this.refused.set(slot, tries)
+    if (tries < TEXT_TRIES) this.bright.delete(slot) // `sent` stays, to tell a retry from a new text
+    else if (this.textAccepted) this.layout = ''
   }
 
   /** Sends the pictures that changed, one at a time as the glasses require. */

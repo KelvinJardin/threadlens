@@ -1623,3 +1623,76 @@ describe('reading aloud', () => {
     expect(spoken()).toHaveLength(1)
   })
 })
+
+describe('glasses that miss an update', () => {
+  type Upgrade = { containerName?: string; content?: string }
+
+  it('sends a refused text again, so the screen does not stay on the old one', async () => {
+    const g = await glasses()
+    await g.open('Fix flaky checkout')
+    const before = g.text('body')
+    const draw = g.bridge.textContainerUpgrade
+    let refused = false
+    g.bridge.textContainerUpgrade = async (box: Upgrade) => {
+      if (refused || box.containerName !== 'body') return draw(box)
+      refused = true
+      return false
+    }
+    await g.up()
+    expect(refused).toBe(true)
+    await g.wait(1_000)
+    expect(g.text('body')).not.toBe(before)
+  })
+
+  it('draws the page again when a text keeps being refused', async () => {
+    const g = await glasses()
+    await g.open('Fix flaky checkout')
+    const before = g.text('body')
+    const draw = g.bridge.textContainerUpgrade
+    g.bridge.textContainerUpgrade = async (box: Upgrade) => (box.containerName === 'body' ? false : draw(box))
+    await g.up()
+    await g.wait(5_000)
+    expect(g.text('body')).not.toBe(before)
+  })
+
+  it('does not keep redrawing on an app that never says a text was shown', async () => {
+    const g = await glasses()
+    const draw = g.bridge.textContainerUpgrade
+    g.bridge.textContainerUpgrade = async (box: Upgrade) => { await draw(box); return false }
+    await g.open('Fix flaky checkout')
+    await g.up()
+    const rebuild = vi.spyOn(g.bridge, 'rebuildPageContainer')
+    await g.wait(10_000)
+    expect(rebuild).not.toHaveBeenCalled()
+  })
+
+  it('goes on drawing after a call to the glasses that never answers', async () => {
+    const g = await glasses()
+    await g.open('Fix flaky checkout')
+    const before = g.text('body')
+    const draw = g.bridge.textContainerUpgrade
+    let hung = false
+    g.bridge.textContainerUpgrade = (box: Upgrade) => {
+      if (hung || box.containerName !== 'body') return draw(box)
+      hung = true
+      return new Promise<never>(() => {})
+    }
+    await g.up()
+    await g.wait(10_000)
+    expect(hung).toBe(true)
+    expect(g.text('body')).not.toBe(before)
+  })
+
+  it('draws a page again when the first try never answers or fails', async () => {
+    const g = await glasses()
+    await g.choose('Fix flaky checkout')
+    const draw = g.bridge.rebuildPageContainer
+    const fails = [() => new Promise<never>(() => {}), async () => { throw new Error('lost') }]
+    g.bridge.rebuildPageContainer = page => (fails.shift() ?? (() => draw(page)))()
+    await g.tap()
+    expect(g.text('head')).not.toContain('Fix flaky checkout')
+    await g.wait(12_000)
+    expect(g.text('head')).toContain('Fix flaky checkout')
+    expect(g.menu()).toContain('Stop')
+  })
+})
