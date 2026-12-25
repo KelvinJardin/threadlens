@@ -182,7 +182,7 @@ export function VoiceTab({ fleet, state }: { fleet: Fleet; state: FleetState }) 
         />
         <ToggleRow
           label="Review before sending"
-          hint="Letting go stops the recording. Tap to send it, double tap to discard it, or hold to add more."
+          hint="Letting go stops the recording. Tap to send it, double tap to discard it, or hold to add more. With replies read aloud, swipe to hear it first."
           checked={s.reviewBeforeSend}
           onChange={reviewBeforeSend => void fleet.updateSettings({ reviewBeforeSend })}
         />

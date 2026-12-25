@@ -6,6 +6,7 @@ import type {
 } from '@evenrealities/even_hub_sdk'
 import { holdInput, startSendHold, type SendHold } from '../audio/hold'
 import { speaker } from '../audio/speaker'
+import { MemoryStore, SpeechCache } from '../audio/speechCache'
 import { speechText } from '../t3/readAloud'
 import { followTop, lineMap, offsetAtLine, type LineOf } from './follow'
 import { Recorder } from '../audio/recorder'
@@ -130,8 +131,11 @@ const MENU_READ_LATEST = 70
 const MENU_READ_HERE = 71
 const MENU_STOP_READING = 72
 const MENU_AUTO_READ = 73
+const MENU_HEAR = 74
+/** A double tap this soon after the menu or a notification came or went was meant for that, not for us. */
+const COVERED_MS = 1000
 /** What is at hand right now keeps its place at the top of the menu, and is not remembered as the last pick. */
-const MENU_URGENT = new Set([MENU_CANCEL_SEND, MENU_SEND_NOW, MENU_DISCARD, MENU_ALLOW, MENU_DENY, MENU_OPEN_ALERT, MENU_UNDO_SETTLE, MENU_STOP_READING])
+const MENU_URGENT = new Set([MENU_CANCEL_SEND, MENU_SEND_NOW, MENU_DISCARD, MENU_ALLOW, MENU_DENY, MENU_OPEN_ALERT, MENU_UNDO_SETTLE, MENU_STOP_READING, MENU_HEAR])
 const MENU_KEYS: Partial<Record<number, MenuKey>> = {
   [MENU_SETTLE]: 'settle', [MENU_SNOOZE]: 'snooze', [MENU_PIN]: 'pin', [MENU_STOP]: 'stop', [MENU_RECORD]: 'record',
   [MENU_TASK_RUN]: 'runTask', [MENU_TASK_PAUSE]: 'pauseTask', [MENU_PAGE_REFRESH]: 'updatePage', [MENU_REFRESH]: 'refresh', [MENU_NEW_PAGE]: 'newPage',
@@ -270,8 +274,16 @@ export class GlassesController {
   private rendering: Promise<void> = Promise.resolve()
   /** A hands-free recording: started from the menu, so it keeps going after the touchpad is released. */
   private latched = false
-  /** You ended the recording for review, so a double tap discards it. Not one that a notification or a double tap paused. */
+  /** The recording is being played back, and what the status row says about that. */
+  private hearing = false
+  private hearNote: string | null = null
+  /** Bumped by every start and stop, so words that arrive after a stop are not read. */
+  private hearRun = 0
+  /** The words for the recording under review, and how much of it they cover. */
+  private reviewed: { machine: Machine | undefined; bytes: number; words: Promise<string | null>; audio: SpeechCache } | null = null
+  /** You ended the recording or listened to it, so a double tap discards it. Not one that a notification or a double tap paused. */
   private finished = false
+  private coveredAt = 0
   private latest: { layout: string; boxes: Box[]; menu?: Array<[number, string]>; images: ImageSlot[] } | null = null
   private cursorKey = 'new'
   /** The top-level page the list screen shows. */
@@ -1339,6 +1351,11 @@ export class GlassesController {
 
   /** The status row: recording beats notices beats live activity beats the scroll hint. */
   private statusRow(busy: boolean): { text: string; brightness: number } {
+    if (this.recorder.paused && this.canHear) {
+      const at = `□ ${clock(this.recorder.elapsedMs)}   `
+      if (this.hearNote) return { text: clipWidth(at + this.hearNote, FULL_W), brightness: BRIGHT }
+      return { text: `${at}tap: send · swipe: hear · ${this.finished ? '2x: discard' : 'hold: continue'}`, brightness: BRIGHT }
+    }
     if (this.recorder.paused) {
       const how = this.finished
         ? (this.recorder.full ? 'tap: send · 2x: discard' : 'tap: send · 2x: discard · hold: continue')
@@ -2004,9 +2021,12 @@ export class GlassesController {
     clearInterval(this.followTimer)
     if (speaker.state === 'playing' && this.follow) this.followTimer = setInterval(() => this.scheduleRender(), 400)
     if (speaker.state === 'idle') {
+      const { hearing } = this
+      this.hearing = false
+      if (hearing) this.hearNote = null
       this.follow = null
       this.readingOrigin = null
-      if (speaker.lastEnd === 'stopped') this.readQueue = []
+      if (speaker.lastEnd === 'stopped' && !hearing) this.readQueue = [] // hearing a recording keeps the replies waiting after it
       else this.readNext()
     }
     this.scheduleRender()
@@ -2113,6 +2133,7 @@ export class GlassesController {
   /** The glasses menu (tap, then long press) on screens that can record. */
   private voiceMenu(): Array<[number, string]> {
     if (this.hold) return [[MENU_CANCEL_SEND, 'Cancel voice send']]
+    if (this.recorder.paused && this.canHear) return [[MENU_SEND_NOW, 'Send recording'], [MENU_HEAR, 'Hear recording'], [MENU_DISCARD, 'Discard recording']]
     if (this.latched && this.recorder.busy) return [[MENU_SEND_NOW, 'Send recording'], [MENU_DISCARD, 'Discard recording']]
     return [[MENU_RECORD, 'Record hands-free']]
   }
@@ -2132,6 +2153,7 @@ export class GlassesController {
     if (this.recorder.busy && !this.recorder.paused) return
     if (this.recorder.full) return // at the longest message: there is nothing to add
     const resuming = this.recorder.paused
+    this.stopHearing()
     this.finished = false
     // Open the request socket now so sending on release doesn't wait for a handshake.
     this.voiceMachine()?.warm()
@@ -2173,6 +2195,9 @@ export class GlassesController {
   private async stopAndSend() {
     this.latched = false
     this.finished = false
+    this.stopHearing()
+    const { reviewed } = this
+    this.reviewed = null
     const recording = await this.recorder.release()
     if (!recording) return this.refresh()
     // Nothing is uploaded unless it is audible speech.
@@ -2186,8 +2211,8 @@ export class GlassesController {
     const machine = this.voiceMachine()
     let said: string | null | undefined
     this.heard = null
-    const words = (this.fleet.state.settings.transcribeOnServer && machine ? machine.transcribe(recording.pcm) : Promise.resolve(null))
-      .catch(() => null)
+    const known = reviewed?.machine === machine && reviewed?.bytes === recording.pcm.length ? reviewed.words : null
+    const words = (known ?? this.wordsFor(machine, recording.pcm))
       .then(text => {
         said = text
         if (this.hold || this.sending) { this.heard = text || null; void this.refresh() }
@@ -2378,9 +2403,77 @@ export class GlassesController {
     await this.pauseRecording()
   }
 
+  /** With reviewing and reading aloud both on, a recording can be heard before it is sent. */
+  private get canHear() { return this.reviews && this.hearSettings.enabled }
+  /** The read-aloud setup of the machine the message goes to. */
+  private get hearSettings() { return this.readSettingsFor(this.voiceMachine()?.id) }
+
+  /** The server's words for the recording so far, asked for once: what you hear is what is sent. Null when it cannot. */
+  private reviewWords(): Promise<string | null> {
+    const machine = this.voiceMachine()
+    const pcm = this.recorder.captured()
+    if (this.reviewed?.machine === machine && this.reviewed?.bytes === pcm.length) return this.reviewed.words
+    const words = this.wordsFor(machine, pcm)
+    this.reviewed = { machine, bytes: pcm.length, words, audio: new SpeechCache(new MemoryStore()) }
+    return words
+  }
+
+  private wordsFor(machine: Machine | undefined, pcm: Uint8Array): Promise<string | null> {
+    if (!this.fleet.state.settings.transcribeOnServer || !machine || audioProblem(pcm)) return Promise.resolve(null)
+    return machine.transcribe(pcm).catch(() => null)
+  }
+
+  /** Reads back what the server heard, or plays the recording itself when there are no words for it. */
+  private async hearRecording() {
+    if (!this.recorder.paused || !this.canHear) return
+    this.stopHearing()
+    const run = this.hearRun
+    const note = (text: string | null) => {
+      if (run !== this.hearRun) return
+      this.hearNote = text
+      void this.refresh()
+    }
+    this.finished = true
+    const pcm = this.recorder.captured()
+    const problem = audioProblem(pcm)
+    if (problem) return note(AUDIO_PROBLEM_TEXT[problem])
+    note('getting your words…')
+    const machine = this.voiceMachine()
+    const text = await this.reviewWords()
+    if (run !== this.hearRun || !this.recorder.paused) return
+    this.follow = null
+    this.readingOrigin = null
+    this.hearing = true
+    note(text === null ? '▶ playing your recording' : text ? `▶ “${text}”` : 'Heard no words.')
+    try {
+      if (text === null || !machine) {
+        await speaker.speak('your message', '', async () => {
+          const url = URL.createObjectURL(new Blob([pcm16ToWav(pcm) as Uint8Array<ArrayBuffer>], { type: 'audio/wav' }))
+          return { url, rate: 1, release: () => URL.revokeObjectURL(url) }
+        })
+      } else {
+        const said = text ? `You said: ${text}` : 'I heard no words.'
+        // Its audio is kept only for this review, in memory: it cannot be heard after that, and in the
+        // replies' own cache it would push one of those out.
+        const kept = this.reviewed?.audio
+        await speaker.speak('your message', said, () => machine.speech(said, this.hearSettings, kept))
+      }
+    } catch (error) {
+      note(error instanceof Error ? error.message : String(error))
+    }
+  }
+
+  private stopHearing() {
+    this.hearRun++
+    this.hearNote = null
+    if (this.hearing) speaker.stop()
+  }
+
   private async cancelRecording(reason?: string) {
     this.latched = false
     this.finished = false
+    this.stopHearing()
+    this.reviewed = null
     await this.recorder.cancel()
     if (reason) await this.showNotice(reason, 2500)
     else await this.refresh()
@@ -2474,6 +2567,8 @@ export class GlassesController {
         void this.startHandsFree()
       } else if (item === MENU_SEND_NOW) {
         void this.stopAndSend()
+      } else if (item === MENU_HEAR) {
+        void this.hearRecording()
       } else if (item === MENU_DISCARD) {
         void this.cancelRecording('Recording discarded.')
       }
@@ -2492,6 +2587,7 @@ export class GlassesController {
       else if (any(T.CLICK_EVENT)) holdInput(this.hold, 'tap')
       return
     }
+    if (any(T.FOREGROUND_EXIT_EVENT) || any(T.FOREGROUND_ENTER_EVENT)) this.coveredAt = Date.now()
     // Something else took the screen (a notification, the Even menu): pause, don't lose the recording.
     if (any(T.FOREGROUND_EXIT_EVENT)) {
       this.awayAt = Date.now()
@@ -2510,7 +2606,14 @@ export class GlassesController {
       // Double taps while talking are usually dismissing notifications. Pause on the first; while
       // paused, ignore them so the recording survives a stack of notifications — unless you finished it for review.
       if (this.recorder.recording || (this.recorder.busy && !this.recorder.paused)) void this.pauseRecording()
-      else if (this.recorder.paused) { if (this.finished) void this.cancelRecording('Recording discarded.') }
+      else if (this.recorder.paused) {
+        // Leaves a finished recording, so the usual menu is back. One paused by a double tap or a
+        // notification stays: more double taps are likely for more notifications.
+        if (!this.finished || Date.now() - this.coveredAt < COVERED_MS) return
+        // The first double tap stops a voice, yours or a reply's; the next one discards.
+        if (this.hearing || this.hearNote || speaker.busy) { this.stopHearing(); speaker.stop(); void this.refresh() }
+        else void this.cancelRecording('Recording discarded.')
+      }
       else if (this.screen === 'status') void this.bridge.shutDownPageContainer(1) // nothing to go back to
       // While reading aloud, the first double tap only stops the voice; the next one goes back.
       else if (speaker.busy) speaker.stop()
@@ -2542,6 +2645,8 @@ export class GlassesController {
 
     if (this.recorder.paused) {
       if (any(T.CLICK_EVENT)) { void this.stopAndSend(); return }
+      // With replies read aloud, a swipe reads the recording back to you.
+      if (way && this.canHear) { if (!repeat) void this.hearRecording(); return }
       // In review, a swipe never discards: in a thread (or on a page) it scrolls so you can read back while you think.
       if (this.finished) {
         if (!way || (this.screen !== 'thread' && !(this.screen === 'list' && this.page && isThreadPage(this.page)))) return
