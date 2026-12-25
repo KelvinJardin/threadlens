@@ -237,7 +237,8 @@ describe('Display', () => {
     await choose('Clock', /24/)
     fireEvent.click(screen.getByRole('switch', { name: 'Show per-model limits' }))
     fireEvent.click(screen.getByRole('switch', { name: 'Group by project' }))
-    await saved(() => expect(fleet.state.settings).toMatchObject({ density: 'compact', scrollBy: 'page', clock: '24h', perModelLimits: false, groupByProject: true }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Show T3 groups' }))
+    await saved(() => expect(fleet.state.settings).toMatchObject({ density: 'compact', scrollBy: 'page', clock: '24h', perModelLimits: false, groupByProject: true, threadGroups: false }))
   })
 
   it('shows the widget key only in builds that contain the widget', async () => {
@@ -283,6 +284,14 @@ describe('Glasses pop-ups', () => {
     await saved(async () => expect(JSON.parse((await store.get('t3g2.notifyPrefs'))!)).toMatchObject({
       asking: false, finishedPinned: false, overBudget: false, limitPercent: 0, detail: 'summary', quietFrom: '23:30', quietTo: '07:00',
     }))
+  })
+})
+
+describe('Alerts', () => {
+  it('saves whether to open on what needs you', async () => {
+    await openTab('Alerts')
+    fireEvent.click(screen.getByRole('switch', { name: 'Open on what needs me' }))
+    await saved(() => expect(fleet.state.settings.alerts.openOnAsk).toBe(true))
   })
 })
 
@@ -400,5 +409,20 @@ describe('Machines', () => {
     fireEvent.click(sheet().getByText('Remove'))
     await saved(() => expect(fleet.state.machines).toEqual([]))
     expect(fleet.state.notice).toContain('t3 auth session')
+  })
+})
+
+describe('Glasses menu', () => {
+  it('moves an item in the chosen menu, and restores the default', async () => {
+    await openTab('Display')
+    fireEvent.click(screen.getByRole('switch', { name: 'Last pick first' }))
+    await saved(() => expect(fleet.state.settings.lastPickFirst).toBe(true))
+    await choose('Order of the menu on', 'Thread list')
+    expect(screen.getByLabelText<HTMLButtonElement>('Move Settle up').disabled).toBe(true)
+    fireEvent.click(screen.getByLabelText('Move Snooze until tomorrow up'))
+    await saved(() => expect(fleet.state.settings.menuOrder.list?.slice(0, 2)).toEqual(['snooze', 'settle']))
+    await saved(() => expect(within(screen.getByLabelText('Menu order: Thread list')).getAllByRole('listitem')[0].textContent).toContain('Snooze'))
+    fireEvent.click(screen.getByText('Reset to default'))
+    await saved(() => expect(fleet.state.settings.menuOrder).toEqual({}))
   })
 })

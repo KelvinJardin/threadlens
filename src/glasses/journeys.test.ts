@@ -73,6 +73,8 @@ async function glasses({ demo = true, settings = {} as Partial<NewThreadSettings
       for (let i = 0; i < times; i++) { handler({ textEvent: { eventType: way === 'up' ? T.SCROLL_TOP_EVENT : T.SCROLL_BOTTOM_EVENT } } as EvenHubEvent); await wait(60) }
       await wait(400)
     },
+    /** Something else takes the glasses screen, or gives it back. */
+    system: (eventType: number) => send({ sysEvent: { eventType } }),
     press: () => send({ sysEvent: { eventType: T.LONG_PRESS_EVENT } }),
     release: () => send({ sysEvent: { eventType: T.LONG_PRESS_RELEASE_EVENT } }),
     speak: () => send({ audioEvent: { audioPcm: speech() } }),
@@ -170,6 +172,61 @@ describe('getting around', () => {
     expect(g.text('selected')).toContain('New thread')
   })
 
+  it('passes a group row without redrawing the whole page, and its menu changes no thread', async () => {
+    const g = await glasses()
+    const demo = g.demo() as unknown as { threads: Map<string, { shell: object }>; publish(): void }
+    const group = { id: 'g', name: 'Platform work' }
+    demo.threads.get('o1')!.shell = { ...demo.threads.get('o1')!.shell, group, createdBy: 'agent' }
+    demo.threads.get('o2')!.shell = { ...demo.threads.get('o2')!.shell, group, createdBy: 'user' }
+    demo.publish()
+    await g.wait(1000)
+    await g.choose('Platform work')
+    await g.pick('Settle')
+    expect(g.screen()).toContain('Highlight a thread first')
+    await g.wait(4000)
+    await g.tap()
+    const redraw = vi.spyOn(g.bridge, 'rebuildPageContainer')
+    await g.down()
+    expect(g.text('selected')).toContain('Bump Node to 24 · coordinator')
+    await g.up()
+    expect(g.text('selected')).toContain('Platform work')
+    expect(redraw).not.toHaveBeenCalled()
+  })
+
+  it('opens a T3 group from its row, goes into a thread and back, and closes it on a double tap', async () => {
+    const g = await glasses()
+    const demo = g.demo() as unknown as { threads: Map<string, { shell: object }>; publish(): void }
+    for (const id of ['o1', 'o2']) demo.threads.get(id)!.shell = { ...demo.threads.get(id)!.shell, group: { id: 'g', name: 'Platform work', icon: { kind: 'emoji', emoji: '🔧' } } }
+    demo.publish()
+    await g.wait(1000)
+    await g.choose('Platform work')
+    expect(g.text('selected')).toContain('2 threads')
+    expect(g.screen()).not.toContain('Bump Node')
+    await g.tap()
+    expect(g.text('selected')).toContain('Platform work')
+    expect(g.text('body')).toContain('Bump Node')
+    await g.choose('Bump Node')
+    await g.tap()
+    expect(g.text('head')).toContain('Bump Node')
+    await g.doubleTap()
+    expect(g.text('selected')).toContain('Bump Node')
+    await g.doubleTap()
+    expect(g.text('selected')).toContain('Platform work')
+    expect(g.text('body')).not.toContain('Bump Node')
+    expect(g.bridge.shutDownPageContainer).not.toHaveBeenCalled()
+    // A tap closes it too, and a thread opened from the phone comes back to its group's row.
+    await g.tap()
+    await g.tap()
+    expect(g.text('body')).not.toContain('Bump Node')
+    await g.fleet.openOnGlasses('demo', 'o2')
+    await g.wait(400)
+    await g.doubleTap()
+    expect(g.text('selected')).toContain('Platform work')
+    await g.fleet.updateSettings({ threadGroups: false })
+    await g.wait(400)
+    expect(g.screen()).not.toContain('Platform work')
+  })
+
   it('jumps to the top of the list', async () => {
     const g = await glasses()
     await g.choose('Onboarding')
@@ -193,7 +250,85 @@ describe('menus', () => {
   it('put Stop within reach on a running thread, and Settle and Pin after the quick replies', async () => {
     const g = await glasses()
     await g.open('Fix flaky checkout')
-    expect(g.menu()).toEqual(['Record hands-free', 'Stop', 'Continue', 'Ship it', 'Explain briefly', 'Stop and summarize', 'Settle', 'Unpin thread'])
+    expect(g.menu()).toEqual(['Record hands-free', 'Stop', 'Open: Migrate billing to v2 API', 'Continue', 'Ship it', 'Explain briefly', 'Stop and summarize', 'Settle', 'Unpin thread'])
+  })
+})
+
+describe('the menu remembers the last pick', () => {
+  it('puts it at the top on that kind of screen only, but not a reply that sends', async () => {
+    const g = await glasses({ settings: { lastPickFirst: true } })
+    await g.pick('Usage')
+    await g.doubleTap()
+    expect(g.menu()[0]).toBe('Usage')
+    await g.open('Fix flaky checkout')
+    expect(g.menu()[0]).toBe('Record hands-free')
+    await g.pick('Continue')
+    await g.wait(5000)
+    expect(g.menu()[0]).toBe('Record hands-free')
+  })
+
+  it('leaves an alert above it', async () => {
+    const g = await glasses({ settings: { lastPickFirst: true, alerts: { needsYou: true, finished: true, failed: true, pageUpdated: true, limitPercent: 0 } as never } })
+    await g.pick('PRs & deploys')
+    await g.pick('Update this page')
+    await g.wait(5000)
+    await g.demo().sendText({ id: 'd3', status: 'completed' }, 'One more change')
+    await g.wait(6000)
+    expect(g.menu()[0]).toMatch(/^Open: /)
+    expect(g.menu()[1]).toBe('Update this page')
+  })
+
+  it('or keeps the order set on the phone, if that is off', async () => {
+    const g = await glasses({ settings: { lastPickFirst: false, menuOrder: { thread: ['pin', 'suggestion', 'quick', 'settle', 'record', 'stop'], list: ['page:usage', 'newPage', 'settle', 'snooze', 'pin', 'page:dashboard', 'page:tasks', 'ownPages'] } } })
+    expect(g.menu().slice(0, 2)).toEqual(['Usage', 'New page by voice'])
+    await g.open('Fix flaky checkout')
+    // Open a thread waiting on you is not in the order saved, so it keeps its place after Stop.
+    const order = ['Unpin thread', 'Continue', 'Ship it', 'Explain briefly', 'Stop and summarize', 'Settle', 'Record hands-free', 'Stop', 'Open: Migrate billing to v2 API']
+    expect(g.menu()).toEqual(order)
+    await g.pick('Continue')
+    await g.wait(5000)
+    // The run has ended by now, and Stop with it.
+    expect(g.menu()).toEqual(order.filter(item => item !== 'Stop'))
+  })
+
+  it('leaves what is urgent on top', async () => {
+    const g = await glasses({ settings: { lastPickFirst: false, menuOrder: { list: ['newPage', 'page:usage', 'settle', 'snooze', 'pin', 'page:dashboard', 'page:tasks', 'ownPages'] } } })
+    await g.choose('Release notes')
+    await g.pick('Settle')
+    expect(g.menu().slice(0, 2)).toEqual(['Undo settle', 'New page by voice'])
+  })
+
+  it('does not rebuild the page just to move it, as that makes the glasses forget where the menu was', async () => {
+    const g = await glasses({ settings: { lastPickFirst: true } })
+    await g.pick('Usage')
+    const before = g.menu()
+    const rebuild = vi.spyOn(g.bridge, 'rebuildPageContainer')
+    await g.pick('Refresh')
+    await g.wait(5000)
+    expect(rebuild).not.toHaveBeenCalled()
+    expect(g.menu()).toEqual(before)
+    // An order set on the phone shows at once.
+    await g.fleet.updateSettings({ menuOrder: { usage: ['page:tasks', 'page:pinned', 'page:dashboard', 'ownPages', 'refresh'] } })
+    await g.wait(2000)
+    expect(g.menu().slice(0, 2)).toEqual(['Refresh', 'Scheduled tasks'])
+    await g.doubleTap()
+    await g.pick('Usage')
+    expect(g.menu()[0]).toBe('Refresh')
+  })
+
+  it('never puts Stop there', async () => {
+    const g = await glasses({ settings: { lastPickFirst: true } })
+    await g.open('Fix flaky checkout')
+    await g.pick('Stop')
+    await g.wait(5000)
+    expect(g.menu()[0]).not.toBe('Stop')
+  })
+
+  it('keeps the read-aloud items in their place in an order set on the phone', async () => {
+    const g = await glasses({ settings: { readAloud: { ...DEFAULT_SETTINGS.readAloud, enabled: true }, menuOrder: { thread: ['record', 'stop', 'readLatest', 'readHere', 'autoRead', 'suggestion', 'quick', 'pin', 'settle'] } } })
+    await g.open('Fix flaky checkout')
+    // A thread waiting on you, new since the order was saved, keeps its place after Stop.
+    expect(g.menu().slice(0, 6)).toEqual(['Record hands-free', 'Stop', 'Open: Migrate billing to v2 API', 'Read latest reply', 'Read from here', 'Turn on auto-read'])
   })
 })
 
@@ -746,7 +881,7 @@ describe('the suggested reply', () => {
     const sent = vi.spyOn(g.demo(), 'sendText')
     await g.open('Release notes')
     expect(g.text('status')).toContain('next: “commit this”')
-    expect(g.menu().slice(0, 3)).toEqual(['Record hands-free', 'Send: commit this', 'Continue'])
+    expect(g.menu().slice(0, 4)).toEqual(['Record hands-free', 'Open: Migrate billing to v2 API', 'Send: commit this', 'Continue'])
     await g.pick('Send: commit this')
     expect(sent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'd3' }), 'commit this')
     await g.wait(15_000)
@@ -796,6 +931,96 @@ describe('a swipe the glasses report twice', () => {
     await g.tap()
     await g.up()
     expect(g.text('body')).not.toBe(both)
+  })
+})
+
+describe('threads that wait on you', () => {
+  const away = async (g: Awaited<ReturnType<typeof glasses>>, ms: number) => {
+    await g.system(T.FOREGROUND_EXIT_EVENT)
+    await g.wait(ms)
+    await g.system(T.FOREGROUND_ENTER_EVENT)
+    await g.wait(1000)
+  }
+  const openOnAsk = { alerts: { ...DEFAULT_SETTINGS.alerts, openOnAsk: true } }
+  /** Every demo thread that asked something is answered elsewhere, or one asks again. */
+  async function waiting(g: Awaited<ReturnType<typeof glasses>>, ids: string[]) {
+    const demo = g.demo() as unknown as { threads: Map<string, { shell: Record<string, unknown> }>; publish(): void }
+    for (const [id, t] of demo.threads) {
+      if (ids.includes(id)) t.shell = { ...t.shell, status: 'waiting', activityRunStatus: 'waiting', pendingRuntimeRequest: { kind: 'approval' } }
+      else if (t.shell.pendingRuntimeRequest) t.shell = { ...t.shell, status: 'completed', activityRunStatus: 'completed', pendingRuntimeRequest: null }
+    }
+    demo.publish()
+    await g.demo().poll()
+    await g.wait(1000)
+  }
+
+  it('are counted beside the open thread, not counting it, and the menu opens the next one ready to answer', async () => {
+    const g = await glasses()
+    await g.open('Fix flaky checkout')
+    expect(g.text('side')).toContain('2 waiting')
+    const respond = vi.spyOn(g.demo(), 'respond')
+    await g.pick('Open: Migrate billing to v2 API')
+    expect(g.screen()).toContain('pnpm db:migrate')
+    await g.doubleTap()
+    expect(g.text('head')).toContain('Migrate billing')
+    expect(g.text('side')).toContain('1 waiting')
+    expect(respond).not.toHaveBeenCalled()
+  })
+
+  it('open as named in the menu, or not at all', async () => {
+    const g = await glasses()
+    await g.open('Fix flaky checkout')
+    const open = g.menuItem('Open: Migrate billing to v2 API')
+    await waiting(g, ['d7'])
+    await g.wait(10_000) // the alert about it has gone
+    await open()
+    expect(g.text('status')).toContain('no longer waiting')
+    expect(g.text('head')).toContain('Fix flaky checkout')
+    expect(g.text('side')).toContain('1 waiting')
+  })
+
+  it('do not take over when the app opens, unless you turned that on', async () => {
+    const g = await glasses()
+    await away(g, 60_000)
+    expect(g.text('body')).toContain('Fix flaky checkout')
+  })
+
+  it('open by themselves when you come back after a while, but not from a quick look away', async () => {
+    const g = await glasses({ settings: openOnAsk })
+    // The app opened on it; go back to the list.
+    expect(g.screen()).toContain('pnpm db:migrate')
+    await g.doubleTap()
+    await g.doubleTap()
+    await away(g, 5_000)
+    expect(g.screen()).not.toContain('pnpm db:migrate')
+    await away(g, 60_000)
+    expect(g.screen()).toContain('pnpm db:migrate')
+  })
+
+  it('open by themselves only just after the app opened, never later', async () => {
+    const g = await glasses({ settings: openOnAsk })
+    await g.doubleTap()
+    await g.doubleTap()
+    await waiting(g, [])
+    await away(g, 60_000)
+    await g.wait(10_000)
+    await waiting(g, ['d2'])
+    expect(g.screen()).not.toContain('pnpm db:migrate')
+  })
+
+  it('ignore a tap in the moment they open', async () => {
+    const g = await glasses({ settings: openOnAsk })
+    const respond = vi.spyOn(g.demo(), 'respond')
+    await g.doubleTap()
+    await g.doubleTap()
+    await g.system(T.FOREGROUND_EXIT_EVENT)
+    await g.wait(60_000)
+    await g.system(T.FOREGROUND_ENTER_EVENT)
+    await g.tap()
+    expect(respond).not.toHaveBeenCalled()
+    await g.wait(1000)
+    await g.tap()
+    expect(respond).toHaveBeenCalledOnce()
   })
 })
 
