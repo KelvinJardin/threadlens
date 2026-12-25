@@ -67,6 +67,8 @@ async function glasses({ demo = true, settings = {} as Partial<NewThreadSettings
     tap: () => send({ textEvent: {} }),
     doubleTap: () => send({ sysEvent: { eventType: T.DOUBLE_CLICK_EVENT } }),
     event: send,
+    /** An event without the pause after it. */
+    now: (event: EvenHubEvent) => handler(event),
     down: () => send({ textEvent: { eventType: T.SCROLL_BOTTOM_EVENT } }),
     up: () => send({ textEvent: { eventType: T.SCROLL_TOP_EVENT } }),
     /** One swipe reported several times, 60 ms apart. */
@@ -1694,5 +1696,40 @@ describe('glasses that miss an update', () => {
     await g.wait(12_000)
     expect(g.text('head')).toContain('Fix flaky checkout')
     expect(g.menu()).toContain('Stop')
+  })
+})
+
+describe('a slow link to the glasses', () => {
+  it('opens the microphone without drawing the page again', async () => {
+    const g = await glasses()
+    await g.open('Fix flaky checkout')
+    const rebuild = vi.spyOn(g.bridge, 'rebuildPageContainer')
+    await g.press()
+    await g.speak()
+    expect(g.text('status')).toContain('REC')
+    expect(rebuild).not.toHaveBeenCalled()
+    // Something else takes the screen: the recording waits, and the menu offers what to do with it.
+    await g.system(T.FOREGROUND_EXIT_EVENT)
+    expect(g.menu().slice(0, 2)).toEqual(['Send recording', 'Discard recording'])
+  })
+
+  it('sends the text of every swipe before the scrollbar', async () => {
+    const g = await glasses()
+    const { threads } = g.demo() as unknown as { threads: Map<string, { messages: object[] }> }
+    const text = Array.from({ length: 12 }, (_, i) => `Line ${i}`).join('\n')
+    threads.get('d3')!.messages = [{ id: 'long', role: 'assistant', streaming: false, createdAt: new Date().toISOString(), text }]
+    await g.open('Release notes')
+    const draw = g.bridge.textContainerUpgrade
+    const sent: string[] = []
+    g.bridge.textContainerUpgrade = async box => {
+      sent.push(box.containerName!)
+      await new Promise(resolve => setTimeout(resolve, 500))
+      return draw(box)
+    }
+    const swipe = { textEvent: { eventType: T.SCROLL_TOP_EVENT } } as EvenHubEvent
+    for (let i = 0; i < 3; i++) { g.now(swipe); await g.wait(300) }
+    await g.wait(5_000)
+    expect(sent.lastIndexOf('body')).toBeLessThan(sent.indexOf('thumb'))
+    expect(sent.filter(name => name === 'thumb')).toHaveLength(1)
   })
 })

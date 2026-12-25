@@ -98,6 +98,8 @@ const MAX_TEXT_BOXES = 7
 const SHED_ORDER: Slot[] = ['thumb', 'bar', 'clock', 'prompt']
 /** How long one call to the glasses may take before the next one goes ahead without it. */
 const DRAW_WAIT_MS = 8_000
+/** Sent first when several texts changed: what you are reading or moving, then what is going on. */
+const FIRST: Slot[] = ['selected', 'body', 'status']
 /** Tries at a text the glasses refuse before the whole page is drawn again. */
 const TEXT_TRIES = 3
 /** Pictures on a page, by position in its list. */
@@ -279,6 +281,8 @@ export class GlassesController {
   private renderTimer: ReturnType<typeof setTimeout> | undefined
   private seen: Record<string, string> = {}
   private rendering: Promise<void> = Promise.resolve()
+  /** The menu asked for last, and the screen it was for. */
+  private shownMenu: { layout: string; menu?: Array<[number, string]>; items: string } | null = null
   /** How often the glasses refused the text a container should show now. */
   private refused = new Map<Slot, number>()
   /** The glasses have said yes to a text, so a no means something. */
@@ -524,7 +528,12 @@ export class GlassesController {
     // Except for its order: the glasses open the menu where you left it until the page is rebuilt, so a last
     // pick that moves up waits for a rebuild that is needed anyway.
     const { menuOrder, lastPickFirst: lastOnTop } = this.fleet.state.settings
-    const items = menu ? `${JSON.stringify(menuOrder)}${lastOnTop}${menu.map(([id, name]) => `${id}=${name}`).sort().join(',')}` : ''
+    let items = menu ? `${JSON.stringify(menuOrder)}${lastOnTop}${menu.map(([id, name]) => `${id}=${name}`).sort().join(',')}` : ''
+    // Another menu means drawing the whole page again, which is slow. The menu cannot be opened while the
+    // touchpad is held to talk, so it waits until you let go and the microphone opens without that in its way.
+    const talking = this.recorder.busy && !this.recorder.paused && !this.latched
+    if (talking && this.shownMenu?.layout === nextLayout) ({ menu, items } = this.shownMenu)
+    this.shownMenu = { layout: nextLayout, menu, items }
     const signature = `${nextLayout}|${items}|${images.map(i => [i.x, i.y, i.w, i.h].join()).join(';')}`
     // Past the container limit the firmware rejects the whole page and keeps showing the old one, so
     // shed the least important layers instead.
@@ -542,7 +551,11 @@ export class GlassesController {
       this.latest = null
       const { layout, boxes, menu, images } = frame
       if (layout === this.layout && this.created) {
-        for (const box of boxes) {
+        // Each text is a message of its own over a slow link. Once a newer frame is waiting (another swipe),
+        // the scrollbar and the rest of this one are left to it.
+        const rank = (box: Box) => (FIRST.includes(box.slot) ? FIRST.indexOf(box.slot) : FIRST.length)
+        for (const box of [...boxes].sort((a, b) => rank(a) - rank(b))) {
+          if (this.latest && rank(box) === FIRST.length) return
           const text = box.text || ' '
           if (this.sent.get(box.slot) === text && this.bright.get(box.slot) === box.brightness) continue
           if (this.sent.get(box.slot) !== text) this.refused.delete(box.slot)
