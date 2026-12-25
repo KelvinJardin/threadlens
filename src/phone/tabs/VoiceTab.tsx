@@ -180,6 +180,12 @@ export function VoiceTab({ fleet, state }: { fleet: Fleet; state: FleetState }) 
           checked={s.transcribeOnServer}
           onChange={transcribeOnServer => void fleet.updateSettings({ transcribeOnServer })}
         />
+        <ToggleRow
+          label="Review before sending"
+          hint="Letting go stops the recording. Tap to send it, double tap to discard it, or hold to add more."
+          checked={s.reviewBeforeSend}
+          onChange={reviewBeforeSend => void fleet.updateSettings({ reviewBeforeSend })}
+        />
         <Row label="Time to cancel" hint="Swipe to send sooner. Tap, then hold, to cancel.">
           <Select title="Time to cancel"
             value={String(s.sendDelay)}
@@ -187,7 +193,7 @@ export function VoiceTab({ fleet, state }: { fleet: Fleet; state: FleetState }) 
             onValueChange={v => void fleet.updateSettings({ sendDelay: Number(v) })}
           />
         </Row>
-        <Row label="Longest message" hint="A recording stops and sends at this length. Long messages take longer to transcribe.">
+        <Row label="Longest message" hint={`A recording ${s.reviewBeforeSend ? 'stops for review' : 'stops and sends'} at this length. Long messages take longer to transcribe.`}>
           <Select title="Longest message"
             value={String(s.maxRecordSeconds)}
             options={RECORD_LIMITS.map(v => ({ value: String(v), label: v < 120 ? `${v} seconds` : `${v / 60} minutes` }))}
